@@ -1,4 +1,4 @@
-import { ArrowRight, Brain, Settings, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Bot, Brain, Settings, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../hooks/useLanguage';
@@ -32,31 +32,36 @@ export function HomePage() {
       path: '/app/assistant',
       title: t.nav.assistant,
       description: t.modules.assistantDesc,
-      active: false,
+      active: true,
+      phaseText: t.assistant.phaseLabel,
     },
     {
       path: '/app/memory',
       title: t.nav.memory,
       description: t.modules.memoryDesc,
       active: true,
+      phaseText: t.memory.phaseLabel,
     },
     {
       path: '/app/finance',
       title: t.nav.finance,
       description: t.modules.financeDesc,
       active: false,
+      phaseText: t.common.comingSoon,
     },
     {
       path: '/app/goals',
       title: t.nav.goals,
       description: t.modules.goalsDesc,
       active: false,
+      phaseText: t.common.comingSoon,
     },
     {
       path: '/app/activity',
       title: t.nav.activity,
       description: t.modules.activityDesc,
       active: false,
+      phaseText: t.common.comingSoon,
     },
   ];
 
@@ -82,8 +87,15 @@ export function HomePage() {
 
           <div className="pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-3">
             <Link
-              to="/app/memory"
+              to="/app/assistant"
               className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-lg bg-slate-900 text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-sm font-medium transition-colors"
+            >
+              <Bot className="w-4 h-4 shrink-0" />
+              <span>{t.nav.assistant}</span>
+            </Link>
+            <Link
+              to="/app/memory"
+              className="inline-flex items-center gap-2 px-4 py-2 min-h-[40px] rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-medium transition-colors"
             >
               <Brain className="w-4 h-4 shrink-0" />
               <span>{t.nav.memory}</span>
@@ -177,7 +189,7 @@ export function HomePage() {
                           : 'text-xs font-normal text-slate-500 dark:text-slate-400'
                       }
                     >
-                      {mod.active ? t.memory.phaseLabel : t.common.comingSoon}
+                      {mod.phaseText}
                     </span>
                   </div>
                   <p className="text-sm text-slate-600 dark:text-slate-400">

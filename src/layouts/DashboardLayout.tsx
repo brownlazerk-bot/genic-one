@@ -63,7 +63,7 @@ export function DashboardLayout({
 
   const navItems: NavEntry[] = [
     { path: '/app', label: t.nav.home, icon: Home, end: true },
-    { path: '/app/assistant', label: t.nav.assistant, icon: Bot, planned: true },
+    { path: '/app/assistant', label: t.nav.assistant, icon: Bot },
     { path: '/app/memory', label: t.nav.memory, icon: Brain },
     { path: '/app/finance', label: t.nav.finance, icon: Wallet, planned: true },
     { path: '/app/goals', label: t.nav.goals, icon: Target, planned: true },

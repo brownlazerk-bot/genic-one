@@ -55,6 +55,7 @@ export interface CreateMemoryInput {
   source?: MemorySource;
   importance?: MemoryImportance;
   is_active?: boolean;
+  confirmed?: boolean;
 }
 
 export interface UpdateMemoryInput {

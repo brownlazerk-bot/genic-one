@@ -12,11 +12,16 @@ const router = Router();
 router.get('/health', async (_req: Request, res: Response) => {
   const supabaseConfigured = isSupabaseConfigured();
   const adminConfigured = isSupabaseAdminConfigured();
+  const { geminiApiKey } = getServerConfig();
+  const geminiConfigured = Boolean(
+    geminiApiKey && geminiApiKey !== 'MY_GEMINI_API_KEY'
+  );
 
   let authReachable = false;
   let userProfilesReady = false;
   let memoryTablesReady = false;
   let personalizationColumnReady = false;
+  let assistantTablesReady = false;
   let healthMessage: string | null = null;
 
   if (supabaseConfigured) {
@@ -47,13 +52,15 @@ router.get('/health', async (_req: Request, res: Response) => {
             : dbErr?.message || `Database check returned status ${dbStatus}`;
       }
 
-      const [memRes, prefRes, persColRes] = await Promise.all([
+      const [memRes, prefRes, persColRes, convRes, msgRes] = await Promise.all([
         adminClient.from('user_memories').select('id').limit(1),
         adminClient.from('memory_preferences').select('id').limit(1),
         adminClient
           .from('user_profiles')
           .select('id, personalization_preferences')
           .limit(1),
+        adminClient.from('ai_conversations').select('id').limit(1),
+        adminClient.from('ai_messages').select('id').limit(1),
       ]);
 
       if (
@@ -77,10 +84,25 @@ router.get('/health', async (_req: Request, res: Response) => {
         healthMessage =
           'Phase 2 memory tables not found yet. Apply supabase/migrations/002_create_memory_and_personalization.sql.';
       }
+
+      if (
+        !convRes.error &&
+        !msgRes.error &&
+        convRes.status >= 200 &&
+        convRes.status < 300 &&
+        msgRes.status >= 200 &&
+        msgRes.status < 300
+      ) {
+        assistantTablesReady = true;
+      } else if (!healthMessage) {
+        healthMessage =
+          'Phase 3 conversation tables not found yet. Apply supabase/migrations/003_create_ai_conversations.sql.';
+      }
     } catch {
       userProfilesReady = false;
       memoryTablesReady = false;
       personalizationColumnReady = false;
+      assistantTablesReady = false;
     }
   }
 
@@ -88,10 +110,12 @@ router.get('/health', async (_req: Request, res: Response) => {
     ok: true,
     supabaseConfigured,
     adminConfigured,
+    geminiConfigured,
     authReachable,
     userProfilesReady,
     memoryTablesReady,
     personalizationColumnReady,
+    assistantTablesReady,
     healthMessage,
   });
 });

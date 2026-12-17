@@ -3,6 +3,7 @@ import { ProtectedRoute, PublicOnlyRoute } from './components/RouteGuards';
 import { AuthProvider } from './contexts/AuthContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { ThemeProvider } from './contexts/ThemeContext';
+import { AssistantPage } from './pages/AssistantPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { HomePage } from './pages/HomePage';
 import { LandingPage } from './pages/LandingPage';
@@ -70,7 +71,7 @@ export default function App() {
                 path="/app/assistant"
                 element={
                   <ProtectedRoute>
-                    <ModulePlaceholderPage moduleKey="assistant" />
+                    <AssistantPage />
                   </ProtectedRoute>
                 }
               />
