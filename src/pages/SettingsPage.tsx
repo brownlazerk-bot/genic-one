@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { useNavigate } from 'react-router-dom';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { LanguageSelector } from '../components/LanguageSelector';
+import { PersonalizationPanel } from '../components/memory/PersonalizationPanel';
 import { ThemeSelector } from '../components/ThemeSelector';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../hooks/useLanguage';
@@ -490,6 +491,10 @@ export function SettingsPage() {
             {saving ? t.common.saving : t.common.save}
           </button>
         </div>
+      </form>
+
+      <div className="mt-8 space-y-8 max-w-3xl">
+        <PersonalizationPanel />
 
         {/* Account Sign Out */}
         <section className="p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -510,7 +515,7 @@ export function SettingsPage() {
             <span>{t.common.signOut}</span>
           </button>
         </section>
-      </form>
+      </div>
     </DashboardLayout>
   );
 }

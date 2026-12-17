@@ -15,6 +15,8 @@ router.get('/health', async (_req: Request, res: Response) => {
 
   let authReachable = false;
   let userProfilesReady = false;
+  let memoryTablesReady = false;
+  let personalizationColumnReady = false;
   let healthMessage: string | null = null;
 
   if (supabaseConfigured) {
@@ -44,8 +46,41 @@ router.get('/health', async (_req: Request, res: Response) => {
             ? 'Table public.user_profiles not found. Apply supabase/migrations/001_create_user_profiles.sql.'
             : dbErr?.message || `Database check returned status ${dbStatus}`;
       }
+
+      const [memRes, prefRes, persColRes] = await Promise.all([
+        adminClient.from('user_memories').select('id').limit(1),
+        adminClient.from('memory_preferences').select('id').limit(1),
+        adminClient
+          .from('user_profiles')
+          .select('id, personalization_preferences')
+          .limit(1),
+      ]);
+
+      if (
+        !persColRes.error &&
+        persColRes.status >= 200 &&
+        persColRes.status < 300
+      ) {
+        personalizationColumnReady = true;
+      }
+
+      if (
+        !memRes.error &&
+        !prefRes.error &&
+        memRes.status >= 200 &&
+        memRes.status < 300 &&
+        prefRes.status >= 200 &&
+        prefRes.status < 300
+      ) {
+        memoryTablesReady = true;
+      } else if (!healthMessage) {
+        healthMessage =
+          'Phase 2 memory tables not found yet. Apply supabase/migrations/002_create_memory_and_personalization.sql.';
+      }
     } catch {
       userProfilesReady = false;
+      memoryTablesReady = false;
+      personalizationColumnReady = false;
     }
   }
 
@@ -55,6 +90,8 @@ router.get('/health', async (_req: Request, res: Response) => {
     adminConfigured,
     authReachable,
     userProfilesReady,
+    memoryTablesReady,
+    personalizationColumnReady,
     healthMessage,
   });
 });

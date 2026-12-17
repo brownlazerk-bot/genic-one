@@ -23,6 +23,32 @@ const DEFAULT_NOTIFICATIONS = {
   product_updates: false,
 };
 
+const DEFAULT_PERSONALIZATION = {
+  response_language: 'en',
+  response_style: 'balanced',
+  response_length: 'medium',
+  interests: [] as string[],
+  additional_preferences: '',
+};
+
+function normalizeProfileRecord<T extends Record<string, unknown>>(row: T): T {
+  return {
+    ...row,
+    privacy_preferences: {
+      ...DEFAULT_PRIVACY,
+      ...((row.privacy_preferences as Record<string, unknown>) || {}),
+    },
+    notification_preferences: {
+      ...DEFAULT_NOTIFICATIONS,
+      ...((row.notification_preferences as Record<string, unknown>) || {}),
+    },
+    personalization_preferences: {
+      ...DEFAULT_PERSONALIZATION,
+      ...((row.personalization_preferences as Record<string, unknown>) || {}),
+    },
+  };
+}
+
 router.use(requireAuth);
 
 router.get('/', async (req: AuthenticatedRequest, res: Response) => {
@@ -51,7 +77,7 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
     }
 
     if (existing) {
-      res.json({ profile: existing });
+      res.json({ profile: normalizeProfileRecord(existing) });
       return;
     }
 
@@ -78,7 +104,7 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
       .single();
 
     if (!insertError && inserted) {
-      res.json({ profile: inserted });
+      res.json({ profile: normalizeProfileRecord(inserted) });
       return;
     }
 
@@ -91,7 +117,7 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
         .single();
 
       if (!adminError && adminInserted) {
-        res.json({ profile: adminInserted });
+        res.json({ profile: normalizeProfileRecord(adminInserted) });
         return;
       }
     }
@@ -124,7 +150,7 @@ router.patch('/', async (req: AuthenticatedRequest, res: Response) => {
     const userClient = createUserSupabaseClient(accessToken);
     const { data: current, error: fetchError } = await userClient
       .from('user_profiles')
-      .select('privacy_preferences, notification_preferences')
+      .select('*')
       .eq('id', user.id)
       .maybeSingle();
 
@@ -159,6 +185,14 @@ router.patch('/', async (req: AuthenticatedRequest, res: Response) => {
       };
     }
 
+    if (updates.personalization_preferences) {
+      mergedPayload.personalization_preferences = {
+        ...DEFAULT_PERSONALIZATION,
+        ...(current?.personalization_preferences || {}),
+        ...updates.personalization_preferences,
+      };
+    }
+
     const { data: updated, error: updateError } = await userClient
       .from('user_profiles')
       .update(mergedPayload)
@@ -167,11 +201,19 @@ router.patch('/', async (req: AuthenticatedRequest, res: Response) => {
       .single();
 
     if (updateError || !updated) {
+      if (updateError?.code === 'PGRST204' || updateError?.code === '42703') {
+        res.status(503).json({
+          code: 'MIGRATION_REQUIRED',
+          error:
+            'Personalization schema column not found. Apply supabase/migrations/002_create_memory_and_personalization.sql in Supabase SQL Editor.',
+        });
+        return;
+      }
       res.status(400).json({ error: 'Unable to save profile changes.' });
       return;
     }
 
-    res.json({ profile: updated });
+    res.json({ profile: normalizeProfileRecord(updated) });
   } catch {
     res.status(500).json({ error: 'Unexpected error updating profile.' });
   }

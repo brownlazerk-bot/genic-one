@@ -3,6 +3,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getServerConfig } from './server/config/env.ts';
+import memoriesRouter from './server/routes/memories.ts';
+import memoryPreferencesRouter from './server/routes/memoryPreferences.ts';
 import profileRouter from './server/routes/profile.ts';
 import systemRouter from './server/routes/system.ts';
 
@@ -25,6 +27,8 @@ async function startServer() {
 
   app.use('/api', systemRouter);
   app.use('/api/profile', profileRouter);
+  app.use('/api/memories', memoriesRouter);
+  app.use('/api/memory-preferences', memoryPreferencesRouter);
 
   if (!config.isProduction) {
     const { createServer: createViteServer } = await import('vite');

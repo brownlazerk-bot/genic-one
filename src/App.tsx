@@ -6,6 +6,7 @@ import { ThemeProvider } from './contexts/ThemeContext';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { HomePage } from './pages/HomePage';
 import { LandingPage } from './pages/LandingPage';
+import { MemoryPage } from './pages/MemoryPage';
 import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
@@ -77,7 +78,7 @@ export default function App() {
                 path="/app/memory"
                 element={
                   <ProtectedRoute>
-                    <ModulePlaceholderPage moduleKey="memory" />
+                    <MemoryPage />
                   </ProtectedRoute>
                 }
               />

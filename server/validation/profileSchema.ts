@@ -30,6 +30,16 @@ export const notificationPreferencesSchema = z
   })
   .strict();
 
+export const personalizationPreferencesSchema = z
+  .object({
+    response_language: z.enum(['en', 'rw', 'fr', 'sw']),
+    response_style: z.enum(['concise', 'balanced', 'detailed', 'structured']),
+    response_length: z.enum(['short', 'medium', 'comprehensive']),
+    interests: z.array(z.string().trim().min(1).max(60)).max(15),
+    additional_preferences: z.string().trim().max(500),
+  })
+  .strict();
+
 export const profileUpdateSchema = z
   .object({
     display_name: z.string().trim().min(1, 'Display name is required.').max(80).optional(),
@@ -52,6 +62,7 @@ export const profileUpdateSchema = z
     onboarding_completed: z.boolean().optional(),
     privacy_preferences: privacyPreferencesSchema.partial().optional(),
     notification_preferences: notificationPreferencesSchema.partial().optional(),
+    personalization_preferences: personalizationPreferencesSchema.partial().optional(),
   })
   .strict();
 

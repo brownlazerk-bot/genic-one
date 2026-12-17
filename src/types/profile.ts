@@ -8,6 +8,18 @@ export interface PrivacyPreferences {
   analytics_opt_in: boolean;
 }
 
+export type ResponseStyle = 'concise' | 'balanced' | 'detailed' | 'structured';
+
+export type ResponseLength = 'short' | 'medium' | 'comprehensive';
+
+export interface PersonalizationPreferences {
+  response_language: SupportedLanguage;
+  response_style: ResponseStyle;
+  response_length: ResponseLength;
+  interests: string[];
+  additional_preferences: string;
+}
+
 export interface NotificationPreferences {
   email_digest: boolean;
   security_alerts: boolean;
@@ -24,6 +36,7 @@ export interface UserProfile {
   onboarding_completed: boolean;
   privacy_preferences: PrivacyPreferences;
   notification_preferences: NotificationPreferences;
+  personalization_preferences: PersonalizationPreferences;
   created_at: string;
   updated_at: string;
 }
@@ -37,4 +50,5 @@ export interface ProfileUpdatePayload {
   onboarding_completed?: boolean;
   privacy_preferences?: Partial<PrivacyPreferences>;
   notification_preferences?: Partial<NotificationPreferences>;
+  personalization_preferences?: Partial<PersonalizationPreferences>;
 }
