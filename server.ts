@@ -2,12 +2,8 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { createApiApp } from './server/app.ts';
 import { getServerConfig } from './server/config/env.ts';
-import assistantRouter from './server/routes/assistant.ts';
-import memoriesRouter from './server/routes/memories.ts';
-import memoryPreferencesRouter from './server/routes/memoryPreferences.ts';
-import profileRouter from './server/routes/profile.ts';
-import systemRouter from './server/routes/system.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,23 +25,7 @@ function injectPublicConfigIntoHtml(html: string): string {
 
 async function startServer() {
   const config = getServerConfig();
-  const app = express();
-
-  app.set('trust proxy', 1);
-
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    next();
-  });
-
-  app.use(express.json({ limit: '100kb' }));
-
-  app.use('/api', systemRouter);
-  app.use('/api/profile', profileRouter);
-  app.use('/api/memories', memoriesRouter);
-  app.use('/api/memory-preferences', memoryPreferencesRouter);
-  app.use('/api/assistant', assistantRouter);
+  const app = createApiApp();
 
   if (!config.isProduction) {
     const { createServer: createViteServer } = await import('vite');
