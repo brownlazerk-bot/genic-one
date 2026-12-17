@@ -12,6 +12,21 @@ import systemRouter from './server/routes/system.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function injectPublicConfigIntoHtml(html: string): string {
+  const { supabaseUrl, supabaseAnonKey } = getServerConfig();
+  const payload = JSON.stringify({
+    supabaseUrl,
+    supabaseAnonKey,
+    configured: Boolean(supabaseUrl && supabaseAnonKey),
+  }).replace(/</g, '\\u003c');
+
+  const tag = `<script id="genic-public-config" type="application/json">${payload}</script>`;
+  if (html.includes('</head>')) {
+    return html.replace('</head>', `  ${tag}\n  </head>`);
+  }
+  return `${tag}\n${html}`;
+}
+
 async function startServer() {
   const config = getServerConfig();
   const app = express();
@@ -41,11 +56,14 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { index: false }));
     app.get('*', (_req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+        const rawHtml = fs.readFileSync(indexFile, 'utf8');
+        res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store, max-age=0');
+        res.send(injectPublicConfigIntoHtml(rawHtml));
       } else {
         res.status(404).send('Build output not found.');
       }

@@ -123,6 +123,9 @@ export const sw = {
       displayNameRequired: 'Tafadhali weka jina la kuonyeshwa.',
       configMissing:
         'Uthibitishaji wa Supabase haujasanidiwa bado. Tafadhali ongeza SUPABASE_URL na SUPABASE_ANON_KEY kwenye Secrets.',
+      configUnreachable:
+        'Imeshindwa kupakia usanidi wa umma wa uthibitishaji kutoka kwa seva (/api/public-config). Hakikisha seva ya GENIC inaendesha.',
+      retryConfigCheck: 'Jaribu tena',
       genericAuth: 'Imeshindwa kukamilisha uthibitishaji. Hakiki taarifa zako kisha ujaribu tena.',
     },
     success: {

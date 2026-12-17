@@ -10,6 +10,7 @@ import {
 const router = Router();
 
 router.get('/health', async (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
   const supabaseConfigured = isSupabaseConfigured();
   const adminConfigured = isSupabaseAdminConfigured();
   const { geminiApiKey } = getServerConfig();
@@ -121,6 +122,7 @@ router.get('/health', async (_req: Request, res: Response) => {
 });
 
 router.get('/public-config', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, max-age=0');
   const { supabaseUrl, supabaseAnonKey } = getServerConfig();
   res.json({
     supabaseUrl,

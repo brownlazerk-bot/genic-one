@@ -123,6 +123,9 @@ export const rw = {
       displayNameRequired: 'Nyamuneka andika izina rigaragara.',
       configMissing:
         'Supabase ntabwo irashyirwaho. Nyamuneka shyiramo SUPABASE_URL na SUPABASE_ANON_KEY muri Secrets.',
+      configUnreachable:
+        'Ntibishobotse kubona amakuru y’igenamiterere ryo kwinjira kuri seriveri (/api/public-config). Genzura ko seriveri ya GENIC ikora neza.',
+      retryConfigCheck: 'Ongera ugerageze',
       genericAuth: 'Ntibishobotse kwinjira. Ongera ugerageze nyuma yo kugenzura amakuru.',
     },
     success: {

@@ -14,7 +14,11 @@ import {
   subscribeToAuthChanges,
 } from '../services/authService';
 import { fetchMyProfile, updateMyProfile } from '../services/profileService';
-import { isSupabaseConfiguredClient } from '../services/supabaseClient';
+import {
+  getSupabaseConfigIssue,
+  isSupabaseConfiguredClient,
+  type SupabaseConfigIssue,
+} from '../services/supabaseClient';
 import type { ProfileUpdatePayload, UserProfile } from '../types/profile';
 import { LanguageContext } from './LanguageContext';
 import { ThemeContext } from './ThemeContext';
@@ -27,8 +31,10 @@ interface AuthContextValue {
   loading: boolean;
   profileLoading: boolean;
   supabaseConfigured: boolean;
+  configIssue: SupabaseConfigIssue;
   isPasswordRecovery: boolean;
   clearPasswordRecovery: () => void;
+  retryConfigCheck: () => Promise<boolean>;
   refreshProfile: () => Promise<void>;
   updateProfile: (payload: ProfileUpdatePayload) => Promise<UserProfile>;
   signOut: () => Promise<void>;
@@ -47,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(true);
   const [profileLoading, setProfileLoading] = useState<boolean>(false);
   const [supabaseConfigured, setSupabaseConfigured] = useState<boolean>(false);
+  const [configIssue, setConfigIssue] = useState<SupabaseConfigIssue>(null);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState<boolean>(false);
 
   const setThemeFn = themeCtx?.setTheme;
@@ -97,6 +104,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!mounted) return;
 
       setSupabaseConfigured(isSupabaseConfiguredClient());
+      setConfigIssue(getSupabaseConfigIssue());
       setSession(initial);
       setUser(initial?.user ?? null);
 
@@ -166,6 +174,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setIsPasswordRecovery(false);
   }, []);
 
+  const retryConfigCheck = useCallback(async (): Promise<boolean> => {
+    const initial = await getInitialSession();
+    const configured = isSupabaseConfiguredClient();
+    setSupabaseConfigured(configured);
+    setConfigIssue(getSupabaseConfigIssue());
+    if (configured && initial) {
+      setSession(initial);
+      setUser(initial.user ?? null);
+      await loadProfileForSession(initial);
+    }
+    return configured;
+  }, [loadProfileForSession]);
+
   const value = useMemo(
     () => ({
       user,
@@ -175,8 +196,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       profileLoading,
       supabaseConfigured,
+      configIssue,
       isPasswordRecovery,
       clearPasswordRecovery,
+      retryConfigCheck,
       refreshProfile,
       updateProfile,
       signOut,
@@ -189,8 +212,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       profileLoading,
       supabaseConfigured,
+      configIssue,
       isPasswordRecovery,
       clearPasswordRecovery,
+      retryConfigCheck,
       refreshProfile,
       updateProfile,
       signOut,

@@ -123,6 +123,9 @@ export const fr = {
       displayNameRequired: 'Veuillez saisir un nom d’affichage.',
       configMissing:
         'L’authentification Supabase n’est pas encore configurée. Ajoutez SUPABASE_URL et SUPABASE_ANON_KEY dans Secrets.',
+      configUnreachable:
+        'Impossible de récupérer la configuration publique d’authentification depuis le serveur (/api/public-config). Vérifiez que le serveur GENIC est actif.',
+      retryConfigCheck: 'Réessayer',
       genericAuth: 'Impossible de finaliser l’authentification. Vérifiez vos informations.',
     },
     success: {

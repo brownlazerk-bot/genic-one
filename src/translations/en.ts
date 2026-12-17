@@ -121,6 +121,9 @@ export const en = {
       displayNameRequired: 'Please enter a display name.',
       configMissing:
         'Supabase authentication is not configured yet. Please add SUPABASE_URL and SUPABASE_ANON_KEY in Secrets.',
+      configUnreachable:
+        'Unable to load public authentication configuration from the backend (/api/public-config). Ensure the GENIC backend server is deployed and running.',
+      retryConfigCheck: 'Retry',
       genericAuth: 'Unable to complete authentication. Please verify your details and try again.',
     },
     success: {
