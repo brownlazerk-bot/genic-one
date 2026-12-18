@@ -24,6 +24,9 @@ export interface NotificationPreferences {
   email_digest: boolean;
   security_alerts: boolean;
   product_updates: boolean;
+  task_reminders?: boolean;
+  event_reminders?: boolean;
+  reminder_notifications?: boolean;
 }
 
 export interface UserProfile {

@@ -1,4 +1,4 @@
-import { BookmarkPlus, Check, Copy, RotateCcw, Sparkles } from 'lucide-react';
+import { BookmarkPlus, Calendar, Check, CheckSquare, Copy, BellRing, RotateCcw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../../hooks/useLanguage';
@@ -69,6 +69,7 @@ export function MessageBubble({
   const usedMemories = message.metadata?.used_memory_count || 0;
   const suggestion = message.metadata?.memory_suggestion;
   const autoSaved = message.metadata?.auto_saved_memory;
+  const productivityActions = message.metadata?.productivity_actions || [];
 
   const isSuggestionSaved = savedSuggestionIds?.has(message.id) ?? false;
   const isSuggestionDismissed = dismissedSuggestionIds?.has(message.id) ?? false;
@@ -179,6 +180,36 @@ export function MessageBubble({
           </div>
         )}
       </div>
+
+      {/* Transparent badges for real productivity actions executed during this turn */}
+      {!isUser && productivityActions.length > 0 && (
+        <div className="max-w-[90%] sm:max-w-[82%] flex flex-wrap gap-2">
+          {productivityActions.map((act, idx) => {
+            const targetPath =
+              act.entityType === 'event'
+                ? '/app/calendar'
+                : act.entityType === 'reminder'
+                  ? '/app/reminders'
+                  : '/app/tasks';
+            const Icon =
+              act.entityType === 'event'
+                ? Calendar
+                : act.entityType === 'reminder'
+                  ? BellRing
+                  : CheckSquare;
+            return (
+              <Link
+                key={`${act.tool}-${idx}`}
+                to={targetPath}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50/60 dark:bg-blue-950/25 text-xs font-medium text-blue-800 dark:text-blue-200 hover:bg-blue-100/70 dark:hover:bg-blue-900/35 transition-colors"
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{act.summary}</span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
 
       {/* Transparent notice when auto_save_enabled + !require_confirmation saved a memory */}
       {!isUser && autoSaved && (

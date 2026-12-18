@@ -14,6 +14,8 @@ import {
   retrieveRelevantMemoriesForUser,
   type StoredMemoryRecord,
 } from '../services/memoryRetrieval.ts';
+import { executeProductivityToolCall } from '../services/assistantProductivityTools.ts';
+import { getSafeTimezone } from '../services/productivityService.ts';
 import {
   conversationIdParamSchema,
   createConversationSchema,
@@ -301,14 +303,50 @@ router.post(
     const userClient = createUserSupabaseClient(accessToken);
 
     try {
-      // 1. Verify conversation ownership via RLS-scoped userClient
-      const { data: conversation, error: convErr } = await userClient
-        .from('ai_conversations')
-        .select('*')
-        .eq('id', idParsed.data)
-        .eq('user_id', user.id)
-        .maybeSingle();
+      const promptTextInitial = parsed.data.content;
+      const isRetry = Boolean(parsed.data.retryMessageId);
 
+      // 1. Parallelize independent Supabase queries to minimize pre-stream latency
+      const messagesQuery = isRetry
+        ? userClient
+            .from('ai_messages')
+            .select('id, role, content, created_at')
+            .eq('conversation_id', idParsed.data)
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: true })
+        : userClient
+            .from('ai_messages')
+            .select('id, role, content, created_at')
+            .eq('conversation_id', idParsed.data)
+            .eq('user_id', user.id)
+            .order('created_at', { ascending: false })
+            .limit(20);
+
+      const [convRes, msgsRes, profileRes, prefsRes, retrievalRes] = await Promise.all([
+        userClient
+          .from('ai_conversations')
+          .select('*')
+          .eq('id', idParsed.data)
+          .eq('user_id', user.id)
+          .maybeSingle(),
+        messagesQuery,
+        userClient
+          .from('user_profiles')
+          .select('display_name, language, timezone, personalization_preferences')
+          .eq('id', user.id)
+          .maybeSingle(),
+        userClient
+          .from('memory_preferences')
+          .select('memory_enabled, auto_save_enabled, require_confirmation')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+        retrieveRelevantMemoriesForUser(userClient, user.id, {
+          query: promptTextInitial,
+          limit: 6,
+        }).catch(() => ({ memoryEnabled: true, matches: [] })),
+      ]);
+
+      const { data: conversation, error: convErr } = convRes;
       if (convErr) {
         if (isMissingTableError(convErr)) {
           res.status(503).json({
@@ -327,14 +365,7 @@ router.post(
         return;
       }
 
-      // 2. Load existing messages for bounded multi-turn context
-      const { data: existingMsgs, error: msgsErr } = await userClient
-        .from('ai_messages')
-        .select('id, role, content, created_at')
-        .eq('conversation_id', conversation.id)
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: true });
-
+      const { data: existingMsgs, error: msgsErr } = msgsRes;
       if (msgsErr) {
         if (isMissingTableError(msgsErr)) {
           res.status(503).json({
@@ -348,10 +379,12 @@ router.post(
         return;
       }
 
-      const historyList = (existingMsgs || []) as ConversationTurnRecord[];
+      const rawHistory = (existingMsgs || []) as ConversationTurnRecord[];
+      const historyList = isRetry ? rawHistory : [...rawHistory].reverse();
+
       let savedUserMessage: Record<string, unknown> | null = null;
       let priorContextMessages: ConversationTurnRecord[] = historyList;
-      let promptText = parsed.data.content;
+      let promptText = promptTextInitial;
 
       if (parsed.data.retryMessageId) {
         const retryIndex = historyList.findIndex(
@@ -376,7 +409,7 @@ router.post(
         promptText = historyList[retryIndex].content;
         priorContextMessages = historyList.slice(0, retryIndex);
       } else {
-        // Persist the user's message BEFORE calling Gemini so history is preserved even on provider failure
+        // Persist user message before calling Gemini so history is preserved even on provider failure
         const { data: insertedUserMsg, error: insertMsgErr } = await userClient
           .from('ai_messages')
           .insert({
@@ -396,12 +429,9 @@ router.post(
         savedUserMessage = insertedUserMsg;
       }
 
-      // Auto-title conversation on first turn if still default
+      // Auto-title conversation on first turn in parallel/non-blocking style if still default
       let nextConversationTitle: string = conversation.title;
-      if (
-        historyList.length === 0 &&
-        conversation.title === 'New conversation'
-      ) {
+      if (historyList.length === 0 && conversation.title === 'New conversation') {
         const autoTitle = buildConversationTitleFromPrompt(promptText);
         if (autoTitle !== conversation.title) {
           const { data: renamed } = await userClient
@@ -416,20 +446,6 @@ router.post(
           }
         }
       }
-
-      // 3. Load user profile personalization and memory consent preferences
-      const [profileRes, prefsRes] = await Promise.all([
-        userClient
-          .from('user_profiles')
-          .select('display_name, language, personalization_preferences')
-          .eq('id', user.id)
-          .maybeSingle(),
-        userClient
-          .from('memory_preferences')
-          .select('memory_enabled, auto_save_enabled, require_confirmation')
-          .eq('user_id', user.id)
-          .maybeSingle(),
-      ]);
 
       const profileRow = profileRes.data;
       const persObj = (profileRow?.personalization_preferences ||
@@ -465,12 +481,17 @@ router.post(
         ? (persObj.response_length as PersonalizationContext['responseLength'])
         : 'medium';
 
+      const userTimezone = getSafeTimezone(
+        typeof profileRow?.timezone === 'string' ? profileRow.timezone : null
+      );
+
       const personalization: PersonalizationContext = {
         displayName:
           (typeof profileRow?.display_name === 'string' &&
             profileRow.display_name.trim()) ||
           user.displayNameMeta ||
           'User',
+        timezone: userTimezone,
         responseLanguage,
         responseStyle,
         responseLength,
@@ -492,16 +513,19 @@ router.post(
         ? memoryPrefs.require_confirmation !== false
         : true;
 
-      // 4. Retrieve ONLY relevant active memories belonging to this user when memory_enabled is true
       let relevantMemories: StoredMemoryRecord[] = [];
       if (memoryEnabled) {
-        const retrieval = await retrieveRelevantMemoriesForUser(
-          userClient,
-          user.id,
-          { query: promptText, limit: 6 }
-        );
-        if (retrieval.memoryEnabled) {
-          relevantMemories = retrieval.matches.map((m) => m.memory);
+        if (isRetry && promptText !== promptTextInitial) {
+          const retryRetrieval = await retrieveRelevantMemoriesForUser(
+            userClient,
+            user.id,
+            { query: promptText, limit: 6 }
+          );
+          if (retryRetrieval.memoryEnabled) {
+            relevantMemories = retryRetrieval.matches.map((m) => m.memory);
+          }
+        } else if (retrievalRes.memoryEnabled) {
+          relevantMemories = retrievalRes.matches.map((m) => m.memory);
         }
       }
 
@@ -512,14 +536,24 @@ router.post(
         { autoSaveEnabled, requireConfirmation }
       );
 
+      const executeTool = (name: string, args: Record<string, unknown>) =>
+        executeProductivityToolCall({
+          name,
+          args,
+          userClient,
+          userId: user.id,
+          timezone: userTimezone,
+        });
+
       const useStream = parsed.data.stream !== false;
 
       if (!useStream) {
         try {
-          const { text, model } = await generateAssistantResponse({
+          const { text, model, productivityActions } = await generateAssistantResponse({
             systemInstruction,
             priorMessages: priorContextMessages,
             userMessage: promptText,
+            executeTool,
           });
 
           const { suggestion, autoSavedMemory } =
@@ -531,12 +565,16 @@ router.post(
               autoSaveEnabled,
               requireConfirmation,
               existingMemories: relevantMemories,
+              executedProductivityTools: productivityActions.length > 0,
             });
 
           const metadataPayload: Record<string, unknown> = {
             model,
             used_memory_count: relevantMemories.length,
           };
+          if (productivityActions.length > 0) {
+            metadataPayload.productivity_actions = productivityActions;
+          }
           if (suggestion) metadataPayload.memory_suggestion = suggestion;
           if (autoSavedMemory) {
             metadataPayload.auto_saved_memory = {
@@ -573,6 +611,7 @@ router.post(
             conversationTitle: nextConversationTitle,
             memorySuggestion: suggestion,
             autoSavedMemory,
+            productivityActions,
           });
           return;
         } catch (err) {
@@ -608,13 +647,17 @@ router.post(
       });
 
       try {
-        const { text, model } = await generateAssistantStream({
+        const { text, model, productivityActions } = await generateAssistantStream({
           systemInstruction,
           priorMessages: priorContextMessages,
           userMessage: promptText,
           onDelta: (chunk) => {
             writeSseEvent(res, 'delta', { text: chunk });
           },
+          onToolActivity: (action) => {
+            writeSseEvent(res, 'tool', { action });
+          },
+          executeTool,
           signal: abortController.signal,
         });
 
@@ -632,12 +675,16 @@ router.post(
             autoSaveEnabled,
             requireConfirmation,
             existingMemories: relevantMemories,
+            executedProductivityTools: productivityActions.length > 0,
           });
 
         const metadataPayload: Record<string, unknown> = {
           model,
           used_memory_count: relevantMemories.length,
         };
+        if (productivityActions.length > 0) {
+          metadataPayload.productivity_actions = productivityActions;
+        }
         if (suggestion) metadataPayload.memory_suggestion = suggestion;
         if (autoSavedMemory) {
           metadataPayload.auto_saved_memory = {
@@ -676,6 +723,7 @@ router.post(
           conversationTitle: nextConversationTitle,
           memorySuggestion: suggestion,
           autoSavedMemory,
+          productivityActions,
         });
         res.end();
       } catch (err) {

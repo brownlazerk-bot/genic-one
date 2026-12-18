@@ -27,6 +27,9 @@ export const notificationPreferencesSchema = z
     email_digest: z.boolean(),
     security_alerts: z.boolean(),
     product_updates: z.boolean(),
+    task_reminders: z.boolean().optional(),
+    event_reminders: z.boolean().optional(),
+    reminder_notifications: z.boolean().optional(),
   })
   .strict();
 

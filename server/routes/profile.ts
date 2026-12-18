@@ -21,6 +21,9 @@ const DEFAULT_NOTIFICATIONS = {
   email_digest: true,
   security_alerts: true,
   product_updates: false,
+  task_reminders: true,
+  event_reminders: true,
+  reminder_notifications: true,
 };
 
 const DEFAULT_PERSONALIZATION = {

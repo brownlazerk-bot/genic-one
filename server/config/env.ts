@@ -8,6 +8,7 @@ export interface ServerConfig {
   supabaseServiceRoleKey: string;
   geminiApiKey: string;
   geminiModel: string;
+  cronSecret: string;
   isProduction: boolean;
 }
 
@@ -48,6 +49,7 @@ export function getServerConfig(): ServerConfig {
     supabaseServiceRoleKey: cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY),
     geminiApiKey: cleanEnv(process.env.GEMINI_API_KEY),
     geminiModel: rawModel || 'gemini-4-hydrogen',
+    cronSecret: cleanEnv(process.env.CRON_SECRET),
     isProduction: process.env.NODE_ENV === 'production',
   };
 }

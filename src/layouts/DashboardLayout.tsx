@@ -1,7 +1,11 @@
 import {
   Activity,
+  AlarmClock,
+  Bell,
   Bot,
   Brain,
+  Calendar,
+  CheckSquare,
   ChevronDown,
   Home,
   LogOut,
@@ -11,7 +15,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { BrandLogo } from '../components/BrandLogo';
@@ -19,6 +23,7 @@ import { LanguageSelector } from '../components/LanguageSelector';
 import { ThemeSelector } from '../components/ThemeSelector';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../hooks/useLanguage';
+import { syncNotifications } from '../services/productivityService';
 import type { SupportedLanguage, ThemePreference } from '../types/profile';
 import { cn } from '../utilities/cn';
 
@@ -28,6 +33,7 @@ interface NavEntry {
   icon: typeof Home;
   end?: boolean;
   planned?: boolean;
+  badgeCount?: number;
 }
 
 export function DashboardLayout({
@@ -37,14 +43,46 @@ export function DashboardLayout({
   pageTitle: string;
   children: ReactNode;
 }) {
-  const { user, profile, profileError, updateProfile, signOut } = useAuth();
+  const { user, session, profile, updateProfile, signOut } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const refreshUnreadNotifications = useCallback(async () => {
+    if (!session?.access_token) return;
+    try {
+      const result = await syncNotifications(session.access_token);
+      setUnreadCount(result.unreadCount);
+    } catch {
+      // Non-blocking if migration 004 is not yet applied
+    }
+  }, [session?.access_token]);
+
+  useEffect(() => {
+    refreshUnreadNotifications();
+    const intervalId = window.setInterval(refreshUnreadNotifications, 45000);
+    const onFocus = () => refreshUnreadNotifications();
+    const onCustomSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ unreadCount?: number }>).detail;
+      if (typeof detail?.unreadCount === 'number') {
+        setUnreadCount(detail.unreadCount);
+      } else {
+        refreshUnreadNotifications();
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('genic:notifications-updated', onCustomSync);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('genic:notifications-updated', onCustomSync);
+    };
+  }, [refreshUnreadNotifications]);
 
   useEffect(() => {
     setMobileNavOpen(false);
@@ -64,6 +102,15 @@ export function DashboardLayout({
   const navItems: NavEntry[] = [
     { path: '/app', label: t.nav.home, icon: Home, end: true },
     { path: '/app/assistant', label: t.nav.assistant, icon: Bot },
+    { path: '/app/tasks', label: t.nav.tasks, icon: CheckSquare },
+    { path: '/app/calendar', label: t.nav.calendar, icon: Calendar },
+    { path: '/app/reminders', label: t.nav.reminders, icon: AlarmClock },
+    {
+      path: '/app/notifications',
+      label: t.nav.notifications,
+      icon: Bell,
+      badgeCount: unreadCount,
+    },
     { path: '/app/memory', label: t.nav.memory, icon: Brain },
     { path: '/app/finance', label: t.nav.finance, icon: Wallet, planned: true },
     { path: '/app/goals', label: t.nav.goals, icon: Target, planned: true },
@@ -124,6 +171,11 @@ export function DashboardLayout({
               <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span className="truncate">{item.label}</span>
             </span>
+            {typeof item.badgeCount === 'number' && item.badgeCount > 0 && (
+              <span className="px-2 py-0.5 text-[11px] font-semibold tabular-nums rounded-full bg-blue-600 text-white shrink-0">
+                {item.badgeCount > 99 ? '99+' : item.badgeCount}
+              </span>
+            )}
           </NavLink>
         );
       })}
@@ -206,11 +258,24 @@ export function DashboardLayout({
             </h1>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             <div className="hidden md:flex items-center gap-2.5">
               <LanguageSelector onSelect={handleLanguagePersist} />
               <ThemeSelector compact onSelect={handleThemePersist} />
             </div>
+
+            <Link
+              to="/app/notifications"
+              aria-label={t.nav.notifications}
+              className="relative w-10 h-10 inline-flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700/90 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 inline-flex items-center justify-center rounded-full bg-blue-600 text-white text-[10px] font-bold tabular-nums">
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </span>
+              )}
+            </Link>
 
             <div className="relative" ref={menuRef}>
               <button

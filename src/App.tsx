@@ -4,16 +4,20 @@ import { AuthProvider } from './contexts/AuthContext';
 import { LanguageProvider } from './contexts/LanguageContext';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { AssistantPage } from './pages/AssistantPage';
+import { CalendarPage } from './pages/CalendarPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { HomePage } from './pages/HomePage';
 import { LandingPage } from './pages/LandingPage';
 import { MemoryPage } from './pages/MemoryPage';
 import { ModulePlaceholderPage } from './pages/ModulePlaceholderPage';
+import { NotificationsPage } from './pages/NotificationsPage';
 import { OnboardingPage } from './pages/OnboardingPage';
+import { RemindersPage } from './pages/RemindersPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { SignInPage } from './pages/SignInPage';
 import { SignUpPage } from './pages/SignUpPage';
+import { TasksPage } from './pages/TasksPage';
 
 export default function App() {
   return (
@@ -72,6 +76,38 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <AssistantPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/app/tasks"
+                element={
+                  <ProtectedRoute>
+                    <TasksPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/app/calendar"
+                element={
+                  <ProtectedRoute>
+                    <CalendarPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/app/reminders"
+                element={
+                  <ProtectedRoute>
+                    <RemindersPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/app/notifications"
+                element={
+                  <ProtectedRoute>
+                    <NotificationsPage />
                   </ProtectedRoute>
                 }
               />

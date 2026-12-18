@@ -44,6 +44,9 @@ export function SettingsPage() {
     email_digest: true,
     security_alerts: true,
     product_updates: false,
+    task_reminders: true,
+    event_reminders: true,
+    reminder_notifications: true,
   });
 
   const [saving, setSaving] = useState(false);
@@ -61,7 +64,15 @@ export function SettingsPage() {
     setSelectedLang(profile.language || 'en');
     setSelectedTheme(profile.theme || 'system');
     setPrivacy(profile.privacy_preferences);
-    setNotifications(profile.notification_preferences);
+    setNotifications({
+      email_digest: profile.notification_preferences.email_digest,
+      security_alerts: profile.notification_preferences.security_alerts,
+      product_updates: profile.notification_preferences.product_updates,
+      task_reminders: profile.notification_preferences.task_reminders !== false,
+      event_reminders: profile.notification_preferences.event_reminders !== false,
+      reminder_notifications:
+        profile.notification_preferences.reminder_notifications !== false,
+    });
   }, [profile]);
 
   const handleAvatarUpload = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -445,7 +456,7 @@ export function SettingsPage() {
               />
             </label>
 
-            <label className="flex items-start justify-between gap-4 pt-4 cursor-pointer">
+            <label className="flex items-start justify-between gap-4 py-4 cursor-pointer">
               <div>
                 <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
                   {t.settings.notifUpdatesLabel}
@@ -461,6 +472,72 @@ export function SettingsPage() {
                   setNotifications((prev) => ({
                     ...prev,
                     product_updates: e.target.checked,
+                  }))
+                }
+                className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+              />
+            </label>
+
+            <label className="flex items-start justify-between gap-4 py-4 cursor-pointer">
+              <div>
+                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  {t.settings.notifTaskRemindersLabel}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {t.settings.notifTaskRemindersDesc}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={notifications.task_reminders !== false}
+                onChange={(e) =>
+                  setNotifications((prev) => ({
+                    ...prev,
+                    task_reminders: e.target.checked,
+                  }))
+                }
+                className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+              />
+            </label>
+
+            <label className="flex items-start justify-between gap-4 py-4 cursor-pointer">
+              <div>
+                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  {t.settings.notifEventRemindersLabel}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {t.settings.notifEventRemindersDesc}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={notifications.event_reminders !== false}
+                onChange={(e) =>
+                  setNotifications((prev) => ({
+                    ...prev,
+                    event_reminders: e.target.checked,
+                  }))
+                }
+                className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+              />
+            </label>
+
+            <label className="flex items-start justify-between gap-4 pt-4 cursor-pointer">
+              <div>
+                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  {t.settings.notifReminderNotificationsLabel}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {t.settings.notifReminderNotificationsDesc}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={notifications.reminder_notifications !== false}
+                onChange={(e) =>
+                  setNotifications((prev) => ({
+                    ...prev,
+                    reminder_notifications: e.target.checked,
                   }))
                 }
                 className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"

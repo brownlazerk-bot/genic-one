@@ -208,6 +208,14 @@ export async function streamAssistantMessage(params: {
           usedMemoryCount: number;
         }
       );
+    } else if (eventName === 'tool') {
+      params.callbacks.onTool?.(
+        parsed as {
+          action: NonNullable<
+            AiMessage['metadata']['productivity_actions']
+          >[number];
+        }
+      );
     } else if (eventName === 'delta') {
       const deltaObj = parsed as { text?: string };
       if (typeof deltaObj.text === 'string') {
@@ -225,6 +233,7 @@ export async function streamAssistantMessage(params: {
           autoSavedMemory: NonNullable<
             AiMessage['metadata']['auto_saved_memory']
           > | null;
+          productivityActions?: AiMessage['metadata']['productivity_actions'];
         }
       );
     } else if (eventName === 'error') {

@@ -5,10 +5,15 @@ import express, {
   type Response,
 } from 'express';
 import assistantRouter from './routes/assistant.ts';
+import calendarRouter from './routes/calendar.ts';
+import cronRouter from './routes/cron.ts';
 import memoriesRouter from './routes/memories.ts';
 import memoryPreferencesRouter from './routes/memoryPreferences.ts';
+import notificationsRouter from './routes/notifications.ts';
 import profileRouter from './routes/profile.ts';
+import remindersRouter from './routes/reminders.ts';
 import systemRouter from './routes/system.ts';
+import tasksRouter from './routes/tasks.ts';
 
 export function createApiApp(): Express {
   const app = express();
@@ -28,6 +33,11 @@ export function createApiApp(): Express {
   app.use('/api/memories', memoriesRouter);
   app.use('/api/memory-preferences', memoryPreferencesRouter);
   app.use('/api/assistant', assistantRouter);
+  app.use('/api/tasks', tasksRouter);
+  app.use('/api/calendar', calendarRouter);
+  app.use('/api/reminders', remindersRouter);
+  app.use('/api/notifications', notificationsRouter);
+  app.use('/api/cron', cronRouter);
 
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API endpoint not found.' });

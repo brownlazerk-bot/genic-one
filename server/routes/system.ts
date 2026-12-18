@@ -23,6 +23,7 @@ router.get('/health', async (_req: Request, res: Response) => {
   let memoryTablesReady = false;
   let personalizationColumnReady = false;
   let assistantTablesReady = false;
+  let productivityTablesReady = false;
   let healthMessage: string | null = null;
 
   if (supabaseConfigured) {
@@ -53,7 +54,17 @@ router.get('/health', async (_req: Request, res: Response) => {
             : dbErr?.message || `Database check returned status ${dbStatus}`;
       }
 
-      const [memRes, prefRes, persColRes, convRes, msgRes] = await Promise.all([
+      const [
+        memRes,
+        prefRes,
+        persColRes,
+        convRes,
+        msgRes,
+        tasksRes,
+        eventsRes,
+        remindersRes,
+        notifsRes,
+      ] = await Promise.all([
         adminClient.from('user_memories').select('id').limit(1),
         adminClient.from('memory_preferences').select('id').limit(1),
         adminClient
@@ -62,6 +73,10 @@ router.get('/health', async (_req: Request, res: Response) => {
           .limit(1),
         adminClient.from('ai_conversations').select('id').limit(1),
         adminClient.from('ai_messages').select('id').limit(1),
+        adminClient.from('user_tasks').select('id').limit(1),
+        adminClient.from('calendar_events').select('id').limit(1),
+        adminClient.from('user_reminders').select('id').limit(1),
+        adminClient.from('user_notifications').select('id').limit(1),
       ]);
 
       if (
@@ -99,11 +114,32 @@ router.get('/health', async (_req: Request, res: Response) => {
         healthMessage =
           'Phase 3 conversation tables not found yet. Apply supabase/migrations/003_create_ai_conversations.sql.';
       }
+
+      if (
+        !tasksRes.error &&
+        !eventsRes.error &&
+        !remindersRes.error &&
+        !notifsRes.error &&
+        tasksRes.status >= 200 &&
+        tasksRes.status < 300 &&
+        eventsRes.status >= 200 &&
+        eventsRes.status < 300 &&
+        remindersRes.status >= 200 &&
+        remindersRes.status < 300 &&
+        notifsRes.status >= 200 &&
+        notifsRes.status < 300
+      ) {
+        productivityTablesReady = true;
+      } else if (!healthMessage) {
+        healthMessage =
+          'Phase 4 productivity tables not found yet. Apply supabase/migrations/004_create_productivity_modules.sql.';
+      }
     } catch {
       userProfilesReady = false;
       memoryTablesReady = false;
       personalizationColumnReady = false;
       assistantTablesReady = false;
+      productivityTablesReady = false;
     }
   }
 
@@ -117,6 +153,7 @@ router.get('/health', async (_req: Request, res: Response) => {
     memoryTablesReady,
     personalizationColumnReady,
     assistantTablesReady,
+    productivityTablesReady,
     healthMessage,
   });
 });

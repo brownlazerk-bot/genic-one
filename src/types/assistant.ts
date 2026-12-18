@@ -13,11 +13,19 @@ export interface AutoSavedMemorySummary {
   category: string;
 }
 
+export interface ProductivityToolActionRecord {
+  tool: string;
+  summary: string;
+  entityType: 'task' | 'event' | 'reminder' | 'briefing';
+  entityId?: string;
+}
+
 export interface AssistantMessageMetadata {
   model?: string;
   used_memory_count?: number;
   memory_suggestion?: MemorySuggestionCandidate;
   auto_saved_memory?: AutoSavedMemorySummary;
+  productivity_actions?: ProductivityToolActionRecord[];
 }
 
 export interface AiConversation {
@@ -50,6 +58,7 @@ export interface StreamCallbacks {
     conversationTitle: string;
     usedMemoryCount: number;
   }) => void;
+  onTool?: (payload: { action: ProductivityToolActionRecord }) => void;
   onDelta?: (chunk: string) => void;
   onDone?: (payload: {
     userMessage: AiMessage;
@@ -57,6 +66,7 @@ export interface StreamCallbacks {
     conversationTitle: string;
     memorySuggestion: MemorySuggestionCandidate | null;
     autoSavedMemory: AutoSavedMemorySummary | null;
+    productivityActions?: ProductivityToolActionRecord[];
   }) => void;
   onError?: (payload: {
     code?: string;

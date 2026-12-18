@@ -50,6 +50,7 @@ export function AssistantPage() {
   const [loadingMessages, setLoadingMessages] = useState(false);
   const [sending, setSending] = useState(false);
   const [streamingDraft, setStreamingDraft] = useState<string | null>(null);
+  const [activeToolStatus, setActiveToolStatus] = useState<string | null>(null);
 
   const [composerText, setComposerText] = useState('');
   const [errorBanner, setErrorBanner] = useState<{
@@ -236,6 +237,7 @@ export function AssistantPage() {
         callbacks: {
           onStart: ({ userMessage, conversationTitle }) => {
             confirmedUserMsg = userMessage;
+            setActiveToolStatus(null);
             setMessages((prev) => {
               const exists = prev.some((m) => m.id === userMessage.id);
               return exists ? prev : [...prev, userMessage];
@@ -252,11 +254,16 @@ export function AssistantPage() {
               )
             );
           },
+          onTool: ({ action }) => {
+            setActiveToolStatus(action.summary);
+          },
           onDelta: (chunk) => {
+            setActiveToolStatus(null);
             accumulated += chunk;
             setStreamingDraft(accumulated);
           },
           onDone: ({ userMessage, assistantMessage, conversationTitle }) => {
+            setActiveToolStatus(null);
             setStreamingDraft(null);
             setMessages((prev) => {
               const withoutTemp = prev.some((m) => m.id === userMessage.id)
@@ -282,6 +289,7 @@ export function AssistantPage() {
             });
           },
           onError: ({ error, userMessage, conversationTitle }) => {
+            setActiveToolStatus(null);
             setStreamingDraft(null);
             const fallbackUserMsg = userMessage || confirmedUserMsg;
             if (fallbackUserMsg) {
@@ -558,6 +566,15 @@ export function AssistantPage() {
                       onDismissSuggestion={handleDismissSuggestion}
                     />
                   ))}
+
+                  {activeToolStatus && (
+                    <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-blue-200 dark:border-blue-500/30 bg-blue-50/70 dark:bg-blue-950/30 text-xs text-blue-800 dark:text-blue-200">
+                      <Sparkles className="w-3.5 h-3.5 animate-pulse" />
+                      <span>
+                        {t.assistant.toolRunningLabel} {activeToolStatus}
+                      </span>
+                    </div>
+                  )}
 
                   {streamingDraft !== null && (
                     <MessageBubble
