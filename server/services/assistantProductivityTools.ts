@@ -449,6 +449,14 @@ export async function executeProductivityToolCall(params: {
 
         const { data, error } = await q;
         if (error) {
+          if (isMissingProductivityTableError(error)) {
+            return {
+              output: {
+                error:
+                  'Phase 4 productivity tables are not applied in the database yet (migration 004_create_productivity_modules.sql).',
+              },
+            };
+          }
           return { output: { error: 'Unable to fetch tasks.' } };
         }
 
@@ -550,6 +558,15 @@ export async function executeProductivityToolCall(params: {
           .single();
 
         if (error || !created) {
+          if (isMissingProductivityTableError(error)) {
+            return {
+              output: {
+                saved: false,
+                error:
+                  'Phase 4 productivity tables are not applied in the database yet (migration 004_create_productivity_modules.sql).',
+              },
+            };
+          }
           return { output: { saved: false, error: 'Unable to save task.' } };
         }
 
@@ -804,6 +821,14 @@ export async function executeProductivityToolCall(params: {
           .limit(60);
 
         if (error) {
+          if (isMissingProductivityTableError(error)) {
+            return {
+              output: {
+                error:
+                  'Phase 4 productivity tables are not applied in the database yet (migration 004_create_productivity_modules.sql).',
+              },
+            };
+          }
           return { output: { error: 'Unable to load calendar events.' } };
         }
 
@@ -923,6 +948,15 @@ export async function executeProductivityToolCall(params: {
           .single();
 
         if (error || !created) {
+          if (isMissingProductivityTableError(error)) {
+            return {
+              output: {
+                saved: false,
+                error:
+                  'Phase 4 productivity tables are not applied in the database yet (migration 004_create_productivity_modules.sql).',
+              },
+            };
+          }
           return { output: { saved: false, error: 'Unable to save calendar event.' } };
         }
 
@@ -1002,7 +1036,17 @@ export async function executeProductivityToolCall(params: {
         }
 
         const { data, error } = await q;
-        if (error) return { output: { error: 'Unable to fetch reminders.' } };
+        if (error) {
+          if (isMissingProductivityTableError(error)) {
+            return {
+              output: {
+                error:
+                  'Phase 4 productivity tables are not applied in the database yet (migration 004_create_productivity_modules.sql).',
+              },
+            };
+          }
+          return { output: { error: 'Unable to fetch reminders.' } };
+        }
 
         const reminders = ((data || []) as StoredReminder[]).map((r) => ({
           ...r,
@@ -1058,6 +1102,15 @@ export async function executeProductivityToolCall(params: {
           .single();
 
         if (error || !created) {
+          if (isMissingProductivityTableError(error)) {
+            return {
+              output: {
+                saved: false,
+                error:
+                  'Phase 4 productivity tables are not applied in the database yet (migration 004_create_productivity_modules.sql).',
+              },
+            };
+          }
           return { output: { saved: false, error: 'Unable to save reminder.' } };
         }
 

@@ -177,6 +177,9 @@ export async function streamAssistantMessage(params: {
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
+  let receivedTerminalEvent = false;
+  let lastUserMessage: AiMessage | undefined;
+  let lastConversationTitle: string | undefined;
 
   const dispatchBlock = (block: string) => {
     const lines = block.split(/\r?\n/);
@@ -201,13 +204,14 @@ export async function streamAssistantMessage(params: {
     }
 
     if (eventName === 'start') {
-      params.callbacks.onStart?.(
-        parsed as {
-          userMessage: AiMessage;
-          conversationTitle: string;
-          usedMemoryCount: number;
-        }
-      );
+      const startPayload = parsed as {
+        userMessage: AiMessage;
+        conversationTitle: string;
+        usedMemoryCount: number;
+      };
+      lastUserMessage = startPayload.userMessage;
+      lastConversationTitle = startPayload.conversationTitle;
+      params.callbacks.onStart?.(startPayload);
     } else if (eventName === 'tool') {
       params.callbacks.onTool?.(
         parsed as {
@@ -222,6 +226,7 @@ export async function streamAssistantMessage(params: {
         params.callbacks.onDelta?.(deltaObj.text);
       }
     } else if (eventName === 'done') {
+      receivedTerminalEvent = true;
       params.callbacks.onDone?.(
         parsed as {
           userMessage: AiMessage;
@@ -237,6 +242,7 @@ export async function streamAssistantMessage(params: {
         }
       );
     } else if (eventName === 'error') {
+      receivedTerminalEvent = true;
       params.callbacks.onError?.(
         parsed as {
           code?: string;
@@ -265,5 +271,14 @@ export async function streamAssistantMessage(params: {
 
   if (buffer.trim()) {
     dispatchBlock(buffer);
+  }
+
+  if (!receivedTerminalEvent && !params.signal?.aborted) {
+    params.callbacks.onError?.({
+      code: 'STREAM_ENDED_EARLY',
+      error: 'The assistant response ended unexpectedly before completing. Please retry.',
+      userMessage: lastUserMessage,
+      conversationTitle: lastConversationTitle,
+    });
   }
 }

@@ -40,7 +40,7 @@ export function getServerConfig(): ServerConfig {
     process.env.SUPABASE_PUBLISHABLE_KEY ||
     process.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
     '';
-  const rawModel = cleanEnv(process.env.GEMINI_MODEL);
+  const rawModel = cleanEnv(process.env.GEMINI_MODEL).replace(/^models\//i, '');
   return {
     port: Number(process.env.PORT || 3000),
     appUrl: cleanEnv(process.env.APP_URL),
@@ -48,7 +48,7 @@ export function getServerConfig(): ServerConfig {
     supabaseAnonKey: cleanEnv(rawAnonKey),
     supabaseServiceRoleKey: cleanEnv(process.env.SUPABASE_SERVICE_ROLE_KEY),
     geminiApiKey: cleanEnv(process.env.GEMINI_API_KEY),
-    geminiModel: rawModel || 'gemini-4-hydrogen',
+    geminiModel: rawModel || 'gemini-3.5-flash-lite',
     cronSecret: cleanEnv(process.env.CRON_SECRET),
     isProduction: process.env.NODE_ENV === 'production',
   };

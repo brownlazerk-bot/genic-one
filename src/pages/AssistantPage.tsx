@@ -73,6 +73,7 @@ export function AssistantPage() {
   );
 
   const abortRef = useRef<AbortController | null>(null);
+  const skipLoadForConversationIdRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const scrollToBottom = useCallback(() => {
@@ -140,6 +141,10 @@ export function AssistantPage() {
 
   useEffect(() => {
     if (activeConversationId) {
+      if (skipLoadForConversationIdRef.current === activeConversationId) {
+        skipLoadForConversationIdRef.current = null;
+        return;
+      }
       loadConversationMessages(activeConversationId);
     } else {
       setMessages([]);
@@ -210,6 +215,7 @@ export function AssistantPage() {
       if (!targetConversationId) {
         const created = await createConversation(session.access_token);
         targetConversationId = created.id;
+        skipLoadForConversationIdRef.current = created.id;
         setConversations((prev) => [created, ...prev]);
         setActiveConversationId(created.id);
       }
@@ -328,6 +334,7 @@ export function AssistantPage() {
       }
     } finally {
       setSending(false);
+      setActiveToolStatus(null);
       setStreamingDraft(null);
     }
   };

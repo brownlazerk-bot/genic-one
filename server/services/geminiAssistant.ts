@@ -62,6 +62,51 @@ const LENGTH_INSTRUCTIONS: Record<PersonalizationContext['responseLength'], stri
 const MAX_HISTORY_TURNS = 16;
 const MAX_HISTORY_CHARS = 24000;
 
+const DEFAULT_INTERACTIONS_MODEL = 'gemini-3.5-flash-lite';
+const RETIRED_OR_UNAVAILABLE_MODELS = new Set([
+  'gemini-1.5-flash',
+  'gemini-1.5-flash-8b',
+  'gemini-1.5-pro',
+  'gemini-pro',
+  'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-2.0-pro',
+  'gemini-2.0-flash-thinking',
+  'gemini-2.5-flash',
+  'gemini-2.5-pro',
+]);
+
+const VALID_GEMINI_MODEL_PATTERN = /^(gemini|gemma|learnlm|veo|lyria|genie)-[a-z0-9._-]+$/i;
+
+function resolveUsableGeminiModel(configuredModel: string): string {
+  const normalized = configuredModel.trim().replace(/^models\//i, '');
+  if (
+    !normalized ||
+    !VALID_GEMINI_MODEL_PATTERN.test(normalized) ||
+    RETIRED_OR_UNAVAILABLE_MODELS.has(normalized.toLowerCase())
+  ) {
+    return DEFAULT_INTERACTIONS_MODEL;
+  }
+  return normalized;
+}
+
+function isModelNotFoundError(err: unknown): boolean {
+  const errObj = err as { status?: number; statusCode?: number; name?: string; message?: string } | null;
+  const status =
+    typeof errObj?.status === 'number'
+      ? errObj.status
+      : typeof errObj?.statusCode === 'number'
+        ? errObj.statusCode
+        : 0;
+  const msg = typeof errObj?.message === 'string' ? errObj.message.toLowerCase() : '';
+  return (
+    status === 404 ||
+    errObj?.name === 'NotFoundError' ||
+    msg.includes('no longer available') ||
+    msg.includes('not_found')
+  );
+}
+
 function createGeminiClient(): { ai: GoogleGenAI; model: string } {
   const { geminiApiKey, geminiModel } = getServerConfig();
   if (!geminiApiKey || geminiApiKey === 'MY_GEMINI_API_KEY') {
@@ -82,7 +127,7 @@ function createGeminiClient(): { ai: GoogleGenAI; model: string } {
     },
   });
 
-  return { ai, model: geminiModel };
+  return { ai, model: resolveUsableGeminiModel(geminiModel) };
 }
 
 export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
@@ -97,13 +142,25 @@ export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
     return err as GeminiProviderErrorInfo;
   }
 
-  const errObj = err as { status?: number; code?: string | number; message?: string } | null;
+  const errObj = err as {
+    status?: number;
+    statusCode?: number;
+    code?: string | number;
+    name?: string;
+    message?: string;
+  } | null;
   const rawMessage = typeof errObj?.message === 'string' ? errObj.message : '';
   const lower = rawMessage.toLowerCase();
-  const status = typeof errObj?.status === 'number' ? errObj.status : 0;
+  const status =
+    typeof errObj?.status === 'number'
+      ? errObj.status
+      : typeof errObj?.statusCode === 'number'
+        ? errObj.statusCode
+        : 0;
 
   if (
     status === 429 ||
+    errObj?.name === 'RateLimitError' ||
     lower.includes('resource_exhausted') ||
     lower.includes('rate limit') ||
     lower.includes('quota')
@@ -131,7 +188,13 @@ export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
     };
   }
 
-  if (status === 404 || lower.includes('not_found') || lower.includes('model')) {
+  if (
+    status === 404 ||
+    errObj?.name === 'NotFoundError' ||
+    lower.includes('not_found') ||
+    lower.includes('no longer available') ||
+    lower.includes('model not found')
+  ) {
     return {
       status: 502,
       code: 'GEMINI_MODEL_ERROR',
@@ -145,6 +208,14 @@ export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
       status: 400,
       code: 'GEMINI_INVALID_REQUEST',
       message: 'The AI request could not be processed. Please adjust your message and try again.',
+    };
+  }
+
+  if (status === 503 || lower.includes('unavailable') || lower.includes('overloaded')) {
+    return {
+      status: 503,
+      code: 'GEMINI_UNAVAILABLE',
+      message: 'Gemini AI is temporarily busy. Please try again in a moment.',
     };
   }
 
@@ -301,6 +372,64 @@ export type ToolExecutor = (
   args: Record<string, unknown>
 ) => Promise<{ output: Record<string, unknown>; action?: ProductivityToolActionRecord }>;
 
+interface StreamStepAccumulator {
+  index: number;
+  type: string;
+  id?: string;
+  name?: string;
+  argumentsObj?: Record<string, unknown>;
+  argumentsRaw: string;
+  signature?: string;
+  summary?: Array<Record<string, unknown>>;
+  textParts: string[];
+  rawStep: Record<string, unknown>;
+}
+
+function finalizeStreamedSteps(
+  stepMap: Map<number, StreamStepAccumulator>
+): Array<Record<string, unknown>> {
+  const ordered = Array.from(stepMap.values()).sort((a, b) => a.index - b.index);
+  return ordered.map((entry) => {
+    if (entry.type === 'thought') {
+      const thoughtStep: Record<string, unknown> = { type: 'thought' };
+      if (entry.signature) thoughtStep.signature = entry.signature;
+      if (entry.summary && entry.summary.length > 0) thoughtStep.summary = entry.summary;
+      return thoughtStep;
+    }
+
+    if (entry.type === 'function_call') {
+      let parsedArgs: Record<string, unknown> = entry.argumentsObj
+        ? { ...entry.argumentsObj }
+        : {};
+      if (entry.argumentsRaw.trim()) {
+        try {
+          const parsed = JSON.parse(entry.argumentsRaw);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            parsedArgs = parsed as Record<string, unknown>;
+          }
+        } catch {
+          // Keep any arguments object already present
+        }
+      }
+      return {
+        type: 'function_call',
+        id: entry.id || '',
+        name: entry.name || '',
+        arguments: parsedArgs,
+      };
+    }
+
+    if (entry.type === 'model_output' && entry.textParts.length > 0) {
+      return {
+        type: 'model_output',
+        content: [{ type: 'text', text: entry.textParts.join('') }],
+      };
+    }
+
+    return entry.rawStep;
+  });
+}
+
 export async function generateAssistantStream(params: {
   systemInstruction: string;
   priorMessages: ConversationTurnRecord[];
@@ -321,49 +450,146 @@ export async function generateAssistantStream(params: {
 
   const tools = params.executeTool ? PRODUCTIVITY_TOOL_DECLARATIONS : undefined;
   const productivityActions: ProductivityToolActionRecord[] = [];
+  const MAX_ROUNDS = 4;
+  let activeModel = model;
   let fullText = '';
 
   try {
-    for (let round = 0; round < 4; round += 1) {
+    for (let round = 0; round < MAX_ROUNDS; round += 1) {
       if (params.signal?.aborted) break;
 
-      const stream = await ai.interactions.create({
-        model,
-        input: conversationSteps,
-        system_instruction: params.systemInstruction,
-        tools,
-        generation_config: {
-          thinking_level: 'low',
-        },
-        stream: true,
-        store: false,
-      });
+      const allowToolsThisRound = round < MAX_ROUNDS - 1 ? tools : undefined;
+      let stream;
+      try {
+        stream = await ai.interactions.create({
+          model: activeModel,
+          input: conversationSteps,
+          system_instruction: params.systemInstruction,
+          tools: allowToolsThisRound,
+          generation_config: {
+            thinking_level: 'low',
+          },
+          stream: true,
+          store: false,
+        });
+      } catch (createErr) {
+        if (
+          round === 0 &&
+          activeModel !== DEFAULT_INTERACTIONS_MODEL &&
+          isModelNotFoundError(createErr)
+        ) {
+          activeModel = DEFAULT_INTERACTIONS_MODEL;
+          stream = await ai.interactions.create({
+            model: activeModel,
+            input: conversationSteps,
+            system_instruction: params.systemInstruction,
+            tools: allowToolsThisRound,
+            generation_config: {
+              thinking_level: 'low',
+            },
+            stream: true,
+            store: false,
+          });
+        } else {
+          throw createErr;
+        }
+      }
 
       let roundText = '';
-      let completedSteps: Array<Record<string, unknown>> = [];
+      let completedStepsFromServer: Array<Record<string, unknown>> = [];
+      const stepMap = new Map<number, StreamStepAccumulator>();
 
       for await (const event of stream) {
         if (params.signal?.aborted) break;
 
-        if (
-          event.event_type === 'step.delta' &&
-          event.delta?.type === 'text' &&
-          typeof event.delta.text === 'string' &&
-          event.delta.text.length > 0
-        ) {
-          roundText += event.delta.text;
-          fullText += event.delta.text;
-          params.onDelta(event.delta.text);
+        if (event.event_type === 'error') {
+          const errPayload = (event as unknown as { error?: { message?: string; code?: string } }).error;
+          throw new Error(errPayload?.message || 'Gemini stream error event.');
+        }
+
+        if (event.event_type === 'step.start') {
+          const idx = typeof event.index === 'number' ? event.index : stepMap.size;
+          const stepObj = (event.step || {}) as Record<string, unknown>;
+          stepMap.set(idx, {
+            index: idx,
+            type: typeof stepObj.type === 'string' ? stepObj.type : '',
+            id: typeof stepObj.id === 'string' ? stepObj.id : undefined,
+            name: typeof stepObj.name === 'string' ? stepObj.name : undefined,
+            argumentsObj:
+              stepObj.arguments && typeof stepObj.arguments === 'object' && !Array.isArray(stepObj.arguments)
+                ? { ...(stepObj.arguments as Record<string, unknown>) }
+                : undefined,
+            argumentsRaw: '',
+            signature: typeof stepObj.signature === 'string' ? stepObj.signature : undefined,
+            summary: Array.isArray(stepObj.summary)
+              ? [...(stepObj.summary as Array<Record<string, unknown>>)]
+              : undefined,
+            textParts: [],
+            rawStep: { ...stepObj },
+          });
+        } else if (event.event_type === 'step.delta') {
+          const idx = typeof event.index === 'number' ? event.index : stepMap.size - 1;
+          const entry = stepMap.get(idx);
+          const delta = event.delta as Record<string, unknown> | undefined;
+          if (!delta) continue;
+
+          if (
+            delta.type === 'text' &&
+            typeof delta.text === 'string' &&
+            delta.text.length > 0
+          ) {
+            if (!roundText && fullText.length > 0 && !fullText.endsWith('\n')) {
+              fullText += '\n\n';
+              params.onDelta('\n\n');
+            }
+            roundText += delta.text;
+            fullText += delta.text;
+            params.onDelta(delta.text);
+            entry?.textParts.push(delta.text);
+          } else if (
+            delta.type === 'thought_signature' &&
+            typeof delta.signature === 'string' &&
+            entry
+          ) {
+            entry.signature = delta.signature;
+          } else if (
+            delta.type === 'thought_summary' &&
+            delta.content &&
+            typeof delta.content === 'object' &&
+            entry
+          ) {
+            entry.summary = entry.summary || [];
+            entry.summary.push(delta.content as Record<string, unknown>);
+          } else if (delta.type === 'arguments_delta' && entry) {
+            if (typeof delta.arguments === 'string') {
+              entry.argumentsRaw += delta.arguments;
+            } else if (
+              delta.arguments &&
+              typeof delta.arguments === 'object' &&
+              !Array.isArray(delta.arguments)
+            ) {
+              entry.argumentsObj = {
+                ...(entry.argumentsObj || {}),
+                ...(delta.arguments as Record<string, unknown>),
+              };
+            }
+          }
         } else if (event.event_type === 'interaction.completed') {
-          const interactionObj = (event as { interaction?: { steps?: Array<Record<string, unknown>> } })
-            .interaction;
-          if (Array.isArray(interactionObj?.steps)) {
-            completedSteps = interactionObj.steps;
+          const interactionObj = (
+            event as { interaction?: { steps?: Array<Record<string, unknown>> } }
+          ).interaction;
+          if (Array.isArray(interactionObj?.steps) && interactionObj.steps.length > 0) {
+            completedStepsFromServer = interactionObj.steps;
           }
         }
       }
 
       if (params.signal?.aborted) break;
+
+      const completedSteps =
+        completedStepsFromServer.length > 0
+          ? completedStepsFromServer
+          : finalizeStreamedSteps(stepMap);
 
       const functionCalls = completedSteps.filter(
         (step): step is { type: 'function_call'; id: string; name: string; arguments: Record<string, unknown> } =>
@@ -372,14 +598,14 @@ export async function generateAssistantStream(params: {
           typeof step.name === 'string'
       );
 
-      if (functionCalls.length === 0 || !params.executeTool || round === 3) {
+      if (functionCalls.length === 0 || !params.executeTool || round >= MAX_ROUNDS - 1) {
         if (!fullText.trim() && roundText.trim()) {
           fullText = roundText.trim();
         }
         break;
       }
 
-      // Append non-input model steps (thoughts, function_call, etc.) before appending function_result
+      // Append non-input model steps (thought with signature, function_call, etc.) before function_result
       const modelSteps = completedSteps.filter(
         (step) => step.type !== 'user_input' && step.type !== 'function_result'
       );
@@ -417,7 +643,7 @@ export async function generateAssistantStream(params: {
       } satisfies GeminiProviderErrorInfo;
     }
 
-    return { text: trimmed, model, productivityActions };
+    return { text: trimmed, model: activeModel, productivityActions };
   } catch (err) {
     throw mapGeminiError(err);
   }
@@ -440,20 +666,46 @@ export async function generateAssistantResponse(params: {
 
   const tools = params.executeTool ? PRODUCTIVITY_TOOL_DECLARATIONS : undefined;
   const productivityActions: ProductivityToolActionRecord[] = [];
+  const MAX_ROUNDS = 4;
+  let activeModel = model;
   let outputText = '';
 
   try {
-    for (let round = 0; round < 4; round += 1) {
-      const interaction = await ai.interactions.create({
-        model,
-        input: conversationSteps,
-        system_instruction: params.systemInstruction,
-        tools,
-        generation_config: {
-          thinking_level: 'low',
-        },
-        store: false,
-      });
+    for (let round = 0; round < MAX_ROUNDS; round += 1) {
+      const allowToolsThisRound = round < MAX_ROUNDS - 1 ? tools : undefined;
+      let interaction;
+      try {
+        interaction = await ai.interactions.create({
+          model: activeModel,
+          input: conversationSteps,
+          system_instruction: params.systemInstruction,
+          tools: allowToolsThisRound,
+          generation_config: {
+            thinking_level: 'low',
+          },
+          store: false,
+        });
+      } catch (createErr) {
+        if (
+          round === 0 &&
+          activeModel !== DEFAULT_INTERACTIONS_MODEL &&
+          isModelNotFoundError(createErr)
+        ) {
+          activeModel = DEFAULT_INTERACTIONS_MODEL;
+          interaction = await ai.interactions.create({
+            model: activeModel,
+            input: conversationSteps,
+            system_instruction: params.systemInstruction,
+            tools: allowToolsThisRound,
+            generation_config: {
+              thinking_level: 'low',
+            },
+            store: false,
+          });
+        } else {
+          throw createErr;
+        }
+      }
 
       const steps = (interaction.steps || []) as Array<Record<string, unknown>>;
       const functionCalls = steps.filter(
@@ -463,7 +715,7 @@ export async function generateAssistantResponse(params: {
           typeof step.name === 'string'
       );
 
-      if (functionCalls.length === 0 || !params.executeTool || round === 3) {
+      if (functionCalls.length === 0 || !params.executeTool || round >= MAX_ROUNDS - 1) {
         outputText = interaction.output_text?.trim() || '';
         break;
       }
@@ -503,7 +755,7 @@ export async function generateAssistantResponse(params: {
       } satisfies GeminiProviderErrorInfo;
     }
 
-    return { text: outputText, model, productivityActions };
+    return { text: outputText, model: activeModel, productivityActions };
   } catch (err) {
     throw mapGeminiError(err);
   }
