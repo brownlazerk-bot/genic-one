@@ -14,6 +14,23 @@ import {
   retrieveRelevantMemoriesForUser,
   type StoredMemoryRecord,
 } from '../services/memoryRetrieval.ts';
+import {
+  executeFinanceToolCall,
+  FINANCE_TOOL_NAMES,
+} from '../services/assistantFinanceTools.ts';
+import {
+  BROWSER_TOOL_NAMES,
+  executeBrowserToolCall,
+} from '../services/assistantBrowserTools.ts';
+import {
+  executeGoalsActivityToolCall,
+  GOALS_ACTIVITY_TOOL_NAMES,
+} from '../services/assistantGoalsActivityTools.ts';
+import {
+  executeMusicToolCall,
+  MUSIC_TOOL_NAMES,
+} from '../services/assistantMusicTools.ts';
+import { recordActivityEvent } from '../services/activityService.ts';
 import { executeProductivityToolCall } from '../services/assistantProductivityTools.ts';
 import { getSafeTimezone } from '../services/productivityService.ts';
 import {
@@ -537,13 +554,42 @@ router.post(
       );
 
       const executeTool = (name: string, args: Record<string, unknown>) =>
-        executeProductivityToolCall({
-          name,
-          args,
-          userClient,
-          userId: user.id,
-          timezone: userTimezone,
-        });
+        FINANCE_TOOL_NAMES.has(name)
+          ? executeFinanceToolCall({
+              name,
+              args,
+              userClient,
+              userId: user.id,
+              timezone: userTimezone,
+            })
+          : MUSIC_TOOL_NAMES.has(name)
+            ? executeMusicToolCall({
+                name,
+                args,
+                userClient,
+                userId: user.id,
+              })
+            : BROWSER_TOOL_NAMES.has(name)
+              ? executeBrowserToolCall({
+                  name,
+                  args,
+                  userClient,
+                  userId: user.id,
+                })
+              : GOALS_ACTIVITY_TOOL_NAMES.has(name)
+                ? executeGoalsActivityToolCall({
+                    name,
+                    args,
+                    userClient,
+                    userId: user.id,
+                  })
+                : executeProductivityToolCall({
+                    name,
+                    args,
+                    userClient,
+                    userId: user.id,
+                    timezone: userTimezone,
+                  });
 
       const useStream = parsed.data.stream !== false;
 
@@ -605,6 +651,18 @@ router.post(
             return;
           }
 
+          await recordActivityEvent({
+            userClient,
+            userId: user.id,
+            module: 'assistant',
+            eventType: 'ai_turn_completed',
+            description: `Completed an AI conversation turn (${productivityActions.length} tool action(s)).`,
+            metadata: {
+              conversation_id: conversation.id,
+              tools_used_count: productivityActions.length,
+            },
+          });
+
           res.json({
             userMessage: savedUserMessage,
             assistantMessage,
@@ -615,6 +673,7 @@ router.post(
           });
           return;
         } catch (err) {
+          console.error('[assistantRoute] Non-stream assistant failure:', err);
           const mapped = mapGeminiError(err);
           res.status(mapped.status).json({
             code: mapped.code,
@@ -717,6 +776,18 @@ router.post(
           return;
         }
 
+        await recordActivityEvent({
+          userClient,
+          userId: user.id,
+          module: 'assistant',
+          eventType: 'ai_turn_completed',
+          description: `Completed a streaming AI turn (${productivityActions.length} tool action(s)).`,
+          metadata: {
+            conversation_id: conversation.id,
+            tools_used_count: productivityActions.length,
+          },
+        });
+
         writeSseEvent(res, 'done', {
           userMessage: savedUserMessage,
           assistantMessage,
@@ -727,6 +798,7 @@ router.post(
         });
         res.end();
       } catch (err) {
+        console.error('[assistantRoute] Stream assistant failure:', err);
         const mapped = mapGeminiError(err);
         writeSseEvent(res, 'error', {
           code: mapped.code,
@@ -736,7 +808,8 @@ router.post(
         });
         res.end();
       }
-    } catch {
+    } catch (outerErr) {
+      console.error('[assistantRoute] Unexpected route failure:', outerErr);
       if (!res.headersSent) {
         res.status(500).json({ error: 'Unexpected error generating assistant response.' });
       } else {

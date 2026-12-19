@@ -7,9 +7,11 @@ import {
   Calendar,
   CheckSquare,
   ChevronDown,
+  Globe,
   Home,
   LogOut,
   Menu,
+  Music2,
   Settings,
   Target,
   Wallet,
@@ -20,6 +22,8 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { BrandLogo } from '../components/BrandLogo';
 import { LanguageSelector } from '../components/LanguageSelector';
+import { MiniPlayer } from '../components/music/MiniPlayer';
+import { PWAInstallButton } from '../components/pwa/PWAInstallButton';
 import { ThemeSelector } from '../components/ThemeSelector';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../hooks/useLanguage';
@@ -112,9 +116,11 @@ export function DashboardLayout({
       badgeCount: unreadCount,
     },
     { path: '/app/memory', label: t.nav.memory, icon: Brain },
-    { path: '/app/finance', label: t.nav.finance, icon: Wallet, planned: true },
-    { path: '/app/goals', label: t.nav.goals, icon: Target, planned: true },
-    { path: '/app/activity', label: t.nav.activity, icon: Activity, planned: true },
+    { path: '/app/finance', label: t.nav.finance, icon: Wallet },
+    { path: '/app/music', label: t.nav.music, icon: Music2 },
+    { path: '/app/browser', label: t.nav.browser, icon: Globe },
+    { path: '/app/goals', label: t.nav.goals, icon: Target },
+    { path: '/app/activity', label: t.nav.activity, icon: Activity },
     { path: '/app/settings', label: t.nav.settings, icon: Settings },
   ];
 
@@ -190,7 +196,8 @@ export function DashboardLayout({
           <BrandLogo to="/app" />
         </div>
         <div className="flex-1 overflow-y-auto">{renderNavLinks()}</div>
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800">
+        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          <PWAInstallButton compact className="w-full" />
           <button
             type="button"
             onClick={handleSignOut}
@@ -228,6 +235,7 @@ export function DashboardLayout({
                 <LanguageSelector onSelect={handleLanguagePersist} className="w-full" />
               </div>
               <ThemeSelector onSelect={handleThemePersist} />
+              <PWAInstallButton compact className="w-full" />
               <button
                 type="button"
                 onClick={handleSignOut}
@@ -344,6 +352,7 @@ export function DashboardLayout({
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-8 max-w-5xl w-full mx-auto">
           {children}
         </main>
+        <MiniPlayer />
       </div>
     </div>
   );

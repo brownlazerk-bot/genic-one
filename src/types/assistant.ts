@@ -1,4 +1,5 @@
 import type { MemoryImportance } from './memory';
+import type { MusicCommandPayload } from './music';
 
 export interface MemorySuggestionCandidate {
   title: string;
@@ -16,8 +17,9 @@ export interface AutoSavedMemorySummary {
 export interface ProductivityToolActionRecord {
   tool: string;
   summary: string;
-  entityType: 'task' | 'event' | 'reminder' | 'briefing';
+  entityType: 'task' | 'event' | 'reminder' | 'briefing' | 'finance' | 'music' | 'browser' | 'goal' | 'activity';
   entityId?: string;
+  musicCommand?: MusicCommandPayload;
 }
 
 export interface AssistantMessageMetadata {

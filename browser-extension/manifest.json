@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "GENIC Browser Control",
+  "version": "1.0.0",
+  "description": "Connect desktop Chrome to your GENIC AI Assistant for permission-controlled tab management, safe navigation, and webpage inspection.",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "scripting",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://genic.vercel.app/*",
+    "http://localhost:3000/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "GENIC Browser Control",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

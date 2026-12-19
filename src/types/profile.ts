@@ -27,6 +27,7 @@ export interface NotificationPreferences {
   task_reminders?: boolean;
   event_reminders?: boolean;
   reminder_notifications?: boolean;
+  finance_alerts?: boolean;
 }
 
 export interface UserProfile {

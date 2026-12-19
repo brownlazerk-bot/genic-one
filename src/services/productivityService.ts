@@ -395,7 +395,16 @@ export async function deleteReminder(accessToken: string, reminderId: string): P
 // ---------------------------------------------------------------------------
 export async function fetchNotifications(
   accessToken: string,
-  filter?: 'all' | 'unread' | 'task_reminder' | 'event_reminder' | 'reminder'
+  filter?:
+    | 'all'
+    | 'unread'
+    | 'task_reminder'
+    | 'event_reminder'
+    | 'reminder'
+    | 'finance'
+    | 'finance_bill'
+    | 'budget_alert'
+    | 'debt_reminder'
 ): Promise<NotificationsResponse> {
   const qs = filter && filter !== 'all' ? `?filter=${encodeURIComponent(filter)}` : '';
   const response = await fetch(`/api/notifications${qs}`, {

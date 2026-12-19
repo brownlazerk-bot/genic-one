@@ -5,9 +5,29 @@ import type { StoredMemoryRecord } from './memoryRetrieval.ts';
 
 import { getUserDayBounds, getSafeTimezone } from './productivityService.ts';
 import {
+  BROWSER_TOOL_DECLARATIONS,
+} from './assistantBrowserTools.ts';
+import {
+  FINANCE_TOOL_DECLARATIONS,
+} from './assistantFinanceTools.ts';
+import {
+  GOALS_ACTIVITY_TOOL_DECLARATIONS,
+} from './assistantGoalsActivityTools.ts';
+import {
+  MUSIC_TOOL_DECLARATIONS,
+} from './assistantMusicTools.ts';
+import {
   PRODUCTIVITY_TOOL_DECLARATIONS,
   type ProductivityToolActionRecord,
 } from './assistantProductivityTools.ts';
+
+const ALL_ASSISTANT_TOOL_DECLARATIONS = [
+  ...PRODUCTIVITY_TOOL_DECLARATIONS,
+  ...FINANCE_TOOL_DECLARATIONS,
+  ...MUSIC_TOOL_DECLARATIONS,
+  ...BROWSER_TOOL_DECLARATIONS,
+  ...GOALS_ACTIVITY_TOOL_DECLARATIONS,
+];
 
 export interface PersonalizationContext {
   displayName: string;
@@ -130,6 +150,46 @@ function createGeminiClient(): { ai: GoogleGenAI; model: string } {
   return { ai, model: resolveUsableGeminiModel(geminiModel) };
 }
 
+function isTransientStreamOrServerError(err: unknown): boolean {
+  const errObj = err as {
+    status?: number;
+    statusCode?: number;
+    code?: string | number;
+    name?: string;
+    message?: string;
+  } | null;
+  const status =
+    typeof errObj?.status === 'number'
+      ? errObj.status
+      : typeof errObj?.statusCode === 'number'
+        ? errObj.statusCode
+        : 0;
+  const name = typeof errObj?.name === 'string' ? errObj.name : '';
+  const code = typeof errObj?.code === 'string' ? errObj.code.toLowerCase() : '';
+  const msg = typeof errObj?.message === 'string' ? errObj.message.toLowerCase() : '';
+
+  return (
+    status >= 500 ||
+    name === 'InternalServerError' ||
+    name === 'APIConnectionError' ||
+    name === 'APIConnectionTimeoutError' ||
+    name === 'ContinuationInterruptedError' ||
+    name === 'ContinuationTimeoutError' ||
+    name === 'ConnectionError' ||
+    name === 'RequestTimeoutError' ||
+    code === 'internal' ||
+    code === 'unavailable' ||
+    code === 'service_unavailable' ||
+    msg.includes('stream error') ||
+    msg.includes('internal error') ||
+    msg.includes('connection error') ||
+    msg.includes('continuation') ||
+    msg.includes('high demand') ||
+    msg.includes('overloaded') ||
+    msg.includes('unavailable')
+  );
+}
+
 export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
   if (
     err &&
@@ -150,13 +210,21 @@ export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
     message?: string;
   } | null;
   const rawMessage = typeof errObj?.message === 'string' ? errObj.message : '';
-  const lower = rawMessage.toLowerCase();
+  const rawCode = typeof errObj?.code === 'string' ? errObj.code : '';
+  const lower = `${rawMessage} ${rawCode}`.toLowerCase();
   const status =
     typeof errObj?.status === 'number'
       ? errObj.status
       : typeof errObj?.statusCode === 'number'
         ? errObj.statusCode
         : 0;
+
+  console.error('[geminiAssistant] Provider error:', {
+    name: errObj?.name,
+    status,
+    code: errObj?.code,
+    message: rawMessage.slice(0, 500),
+  });
 
   if (
     status === 429 ||
@@ -203,7 +271,7 @@ export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
     };
   }
 
-  if (status === 400 || lower.includes('invalid_argument')) {
+  if (status === 400 || errObj?.name === 'BadRequestError' || lower.includes('invalid_argument')) {
     return {
       status: 400,
       code: 'GEMINI_INVALID_REQUEST',
@@ -211,7 +279,12 @@ export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
     };
   }
 
-  if (status === 503 || lower.includes('unavailable') || lower.includes('overloaded')) {
+  if (
+    status === 503 ||
+    lower.includes('unavailable') ||
+    lower.includes('overloaded') ||
+    lower.includes('high demand')
+  ) {
     return {
       status: 503,
       code: 'GEMINI_UNAVAILABLE',
@@ -220,9 +293,16 @@ export function mapGeminiError(err: unknown): GeminiProviderErrorInfo {
   }
 
   if (
+    errObj?.name === 'APIConnectionError' ||
+    errObj?.name === 'APIConnectionTimeoutError' ||
+    errObj?.name === 'ContinuationInterruptedError' ||
+    errObj?.name === 'ContinuationTimeoutError' ||
+    errObj?.name === 'ConnectionError' ||
+    errObj?.name === 'RequestTimeoutError' ||
     lower.includes('fetch') ||
     lower.includes('network') ||
     lower.includes('timeout') ||
+    lower.includes('connection error') ||
     lower.includes('econnreset') ||
     lower.includes('enotfound')
   ) {
@@ -282,6 +362,40 @@ export function buildSystemInstruction(
     '- If a request to create a reminder or timed calendar event omits a concrete time or date or is genuinely ambiguous, ask a concise clarifying question BEFORE saving rather than guessing silently.',
     '- Before permanently deleting or archiving a task or deleting a calendar event, ask the user for confirmation first unless they already explicitly confirmed deleting that exact item in this conversation.',
     '- Never claim a task, event, or reminder was created, updated, snoozed, completed, archived, or deleted unless the tool output explicitly reported saved=true.',
+    '',
+    'FINANCE & BUDGETING RULES:',
+    '- You have authenticated tools for the user’s private Finance & Smart Budgeting ledger (`get_finance_summary`, `list_finance_transactions`, `get_budgets`, `list_savings_goals`, `list_debts`, `list_recurring_bills`, `record_finance_transaction`, `create_or_update_budget`, `create_savings_goal`, `record_savings_contribution`, `record_debt_repayment`, `create_finance_reminder`).',
+    '- Whenever the user asks about their balance, income, work expenses vs net income, personal expenses, budgets, savings goals, emergency fund, debts, upcoming bills, or whether they can afford a purchase, ALWAYS call the appropriate finance read tools first and rely strictly on the backend deterministic calculations returned by those tools.',
+    '- Clearly separate Gross Income, Work-Related Expenses, Net Income (Gross - Work Expenses), Personal Expenses, and Savings Allocations without double-counting.',
+    '- Clearly distinguish factual recorded database numbers from projections or estimates.',
+    '- NEVER execute real bank, Mobile Money, or card transactions and never claim a real payment transfer occurred; GENIC only maintains private bookkeeping records.',
+    '- Before saving transactions, updating budgets, creating goals, recording goal contributions/withdrawals, or recording debt repayments, ask for explicit confirmation unless the user already explicitly confirmed that exact action and amount in this conversation (only pass confirmed=true once confirmed).',
+    '- Never invent or guess any financial numbers.',
+    '',
+    'MUSIC & DEVICE CONTROL RULES (YOUTUBE ONLY):',
+    '- You have authenticated YouTube music & playlist tools: `get_music_status`, `search_youtube_music`, `control_music_playback`, `add_to_music_queue`, `list_music_playlists`, `create_music_playlist`, `add_to_music_playlist`, `remove_from_music_playlist`, `rename_music_playlist`, and `delete_music_playlist`. YouTube is the sole external music provider in GENIC.',
+    '- PLAYLIST VS MEMORY SEPARATION (CRITICAL): Whenever the user asks to create a playlist (e.g., "Create a playlist called My Favorites", "Create a playlist of romantic songs", "Create a playlist with five popular amapiano songs"), add a song to a playlist, list/show playlists, rename a playlist, or remove a song from a playlist, ALWAYS call the corresponding YouTube playlist tool (`create_music_playlist`, `add_to_music_playlist`, `list_music_playlists`, `rename_music_playlist`, `remove_from_music_playlist`, `delete_music_playlist`). NEVER save a playlist request as personal memory and NEVER say you saved a playlist in memory.',
+    '- Only use personal Memory if the user asks to remember a general preference (e.g., "Remember that I like amapiano").',
+    '- Never claim a playlist was created, renamed, deleted, or modified unless the tool output explicitly returned `saved=true`. Before deleting a playlist, ask for confirmation unless the user already confirmed deleting that exact playlist.',
+    '- Whenever the user asks to play music, search for a song/artist, play a specific song, pause, resume, skip next, go previous, seek, adjust player volume, add a song to the queue, or check what is currently playing/queued, ALWAYS call the corresponding YouTube music tool first.',
+    '- Never claim a song is audibly playing unless the YouTube IFrame Player confirmed playback; when `control_music_playback` returns `deliveredToBrowserPlayer=true` and `playbackConfirmedByPlayer=false`, say honestly that the video/command was sent to GENIC’s embedded YouTube player (and note that browsers may require a manual click if autoplay is blocked).',
+    '- If `YOUTUBE_API_KEY_MISSING` is returned, explain clearly that keyword search requires configuring `YOUTUBE_API_KEY` on the server, while direct YouTube URLs/Video IDs can still be loaded in the player.',
+    '- Do NOT pretend to control OS-wide volume, hardware Bluetooth pairing, Spotify, Apple Music, or unrelated native apps.',
+    '',
+    'BROWSER AUTOMATION & COMPUTER CONTROL RULES:',
+    '- You have authenticated Chrome Extension browser tools: `get_browser_status`, `get_open_tabs`, `get_current_tab`, `open_new_tab`, `switch_to_tab`, `close_tab`, `reload_tab`, `navigate_to_url`, `search_google`, `browser_history_nav`, `inspect_current_page`, and `interact_with_page`.',
+    '- Understand browser requests naturally in English, Kinyarwanda (e.g., "Fungura Gmail muri tab nshya", "Shakisha amasomo ya Python kuri Google", "Funga iyi tab"), French, and Swahili.',
+    '- If a browser tool returns `EXTENSION_DISCONNECTED`, explain honestly that the GENIC Chrome Extension is not currently connected/online and tell the user to open Browser Control (`/app/browser`) to pair or reconnect the desktop Chrome extension.',
+    '- Never claim a tab was opened, switched, closed, reloaded, navigated, or clicked unless Chrome returned `executedByChrome=true` and `status=completed`. If `queuedForExtension=true`, explain honestly that the command is queued for Chrome.',
+    '- If `requiresHumanApproval=true` (`status=pending_approval`), tell the user clearly that the sensitive action (such as submitting a form, sending a message, purchasing, paying, deleting, or publishing) is waiting for their explicit approval in Browser Control (`/app/browser`) or the Chrome extension popup.',
+    '- Never read or fill passwords, payment cards, CVVs, cookies, OTPs, or bypass CAPTCHAs, logins, or paywalls.',
+    '- Never fabricate webpage content or Google search results; use `inspect_current_page` to summarize an authorized open page and state honestly when Chrome opened a Google search URL.',
+    '',
+    'PERSONAL GOALS & UNIFIED ACTIVITY LOG RULES:',
+    '- You have real user-scoped tools for Personal Goals (`create_goal`, `list_goals`, `update_goal`, `complete_goal`, `create_goal_milestone`, `update_goal_milestone`, `get_goal_progress`) and Activity History (`get_activity_history`, `get_activity_summary`).',
+    '- Keep Personal Goals (/app/goals) strictly separate from Finance savings goals (`list_savings_goals` / `create_savings_goal`).',
+    '- Always ask for explicit user confirmation before archiving a goal or making destructive/sensitive changes (`confirmed=true` required to archive via `update_goal`).',
+    '- Never fabricate goal progress or activity events; rely strictly on tool results.',
     '',
     'PERSONALIZATION:',
     `- Preferred display name: ${personalization.displayName || 'User'} (use naturally when appropriate; do not reveal raw account metadata or internal identifiers).`,
@@ -385,16 +499,39 @@ interface StreamStepAccumulator {
   rawStep: Record<string, unknown>;
 }
 
+function normalizeToolArgs(rawArgs: unknown): Record<string, unknown> {
+  if (rawArgs && typeof rawArgs === 'object' && !Array.isArray(rawArgs)) {
+    return rawArgs as Record<string, unknown>;
+  }
+  if (typeof rawArgs === 'string' && rawArgs.trim()) {
+    try {
+      const parsed = JSON.parse(rawArgs);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
 function finalizeStreamedSteps(
   stepMap: Map<number, StreamStepAccumulator>
 ): Array<Record<string, unknown>> {
   const ordered = Array.from(stepMap.values()).sort((a, b) => a.index - b.index);
-  return ordered.map((entry) => {
+  const finalized: Array<Record<string, unknown>> = [];
+
+  for (const entry of ordered) {
     if (entry.type === 'thought') {
+      const hasSig = Boolean(entry.signature && entry.signature.length > 0);
+      const hasSummary = Boolean(entry.summary && entry.summary.length > 0);
+      if (!hasSig && !hasSummary) continue;
       const thoughtStep: Record<string, unknown> = { type: 'thought' };
-      if (entry.signature) thoughtStep.signature = entry.signature;
-      if (entry.summary && entry.summary.length > 0) thoughtStep.summary = entry.summary;
-      return thoughtStep;
+      if (hasSig) thoughtStep.signature = entry.signature;
+      if (hasSummary) thoughtStep.summary = entry.summary;
+      finalized.push(thoughtStep);
+      continue;
     }
 
     if (entry.type === 'function_call') {
@@ -411,23 +548,57 @@ function finalizeStreamedSteps(
           // Keep any arguments object already present
         }
       }
-      return {
+      finalized.push({
         type: 'function_call',
         id: entry.id || '',
         name: entry.name || '',
         arguments: parsedArgs,
-      };
+      });
+      continue;
     }
 
-    if (entry.type === 'model_output' && entry.textParts.length > 0) {
-      return {
-        type: 'model_output',
-        content: [{ type: 'text', text: entry.textParts.join('') }],
-      };
+    if (entry.type === 'model_output') {
+      if (entry.textParts.length > 0) {
+        finalized.push({
+          type: 'model_output',
+          content: [{ type: 'text', text: entry.textParts.join('') }],
+        });
+      } else if (Array.isArray(entry.rawStep.content) && entry.rawStep.content.length > 0) {
+        finalized.push(entry.rawStep);
+      }
+      continue;
     }
 
-    return entry.rawStep;
-  });
+    finalized.push(entry.rawStep);
+  }
+
+  return finalized;
+}
+
+function sanitizeModelStepsForNextRound(
+  steps: Array<Record<string, unknown>>
+): Array<Record<string, unknown>> {
+  const result: Array<Record<string, unknown>> = [];
+  for (const step of steps) {
+    if (step.type === 'user_input' || step.type === 'function_result') continue;
+    if (step.type === 'thought') {
+      const sig = typeof step.signature === 'string' && step.signature.length > 0;
+      const sum = Array.isArray(step.summary) && step.summary.length > 0;
+      if (!sig && !sum) continue;
+    }
+    if (step.type === 'model_output') {
+      if (!Array.isArray(step.content) || step.content.length === 0) continue;
+    }
+    if (step.type === 'function_call') {
+      result.push({
+        ...step,
+        arguments: normalizeToolArgs(step.arguments),
+      });
+      continue;
+    }
+    result.push(step);
+  }
+  return result;
 }
 
 export async function generateAssistantStream(params: {
@@ -448,148 +619,243 @@ export async function generateAssistantStream(params: {
   type InteractionStep = NonNullable<InteractionObj['steps']>[number];
   const conversationSteps: InteractionStep[] = [...baseSteps];
 
-  const tools = params.executeTool ? PRODUCTIVITY_TOOL_DECLARATIONS : undefined;
+  const tools = params.executeTool ? ALL_ASSISTANT_TOOL_DECLARATIONS : undefined;
   const productivityActions: ProductivityToolActionRecord[] = [];
   const MAX_ROUNDS = 4;
   let activeModel = model;
   let fullText = '';
+
+  const runStreamRound = async (
+    modelToUse: string,
+    allowTools: typeof tools
+  ): Promise<{
+    roundText: string;
+    completedSteps: Array<Record<string, unknown>>;
+    fallbackOutputText: string;
+  }> => {
+    const stream = await ai.interactions.create({
+      model: modelToUse,
+      input: conversationSteps,
+      system_instruction: params.systemInstruction,
+      tools: allowTools,
+      generation_config: {
+        thinking_level: 'low',
+      },
+      stream: true,
+      store: false,
+    });
+
+    let roundText = '';
+    let completedStepsFromServer: Array<Record<string, unknown>> = [];
+    let fallbackOutputText = '';
+    const stepMap = new Map<number, StreamStepAccumulator>();
+
+    for await (const event of stream) {
+      if (params.signal?.aborted) break;
+
+      if (event.event_type === 'error') {
+        const errPayload = (
+          event as unknown as {
+            error?: { message?: string; code?: string; status?: number };
+          }
+        ).error;
+        throw Object.assign(new Error(errPayload?.message || 'Gemini stream error event.'), {
+          code: errPayload?.code,
+          status: errPayload?.status,
+        });
+      }
+
+      if (event.event_type === 'step.start') {
+        const idx = typeof event.index === 'number' ? event.index : stepMap.size;
+        const stepObj = (event.step || {}) as Record<string, unknown>;
+        stepMap.set(idx, {
+          index: idx,
+          type: typeof stepObj.type === 'string' ? stepObj.type : '',
+          id: typeof stepObj.id === 'string' ? stepObj.id : undefined,
+          name: typeof stepObj.name === 'string' ? stepObj.name : undefined,
+          argumentsObj:
+            stepObj.arguments &&
+            typeof stepObj.arguments === 'object' &&
+            !Array.isArray(stepObj.arguments)
+              ? { ...(stepObj.arguments as Record<string, unknown>) }
+              : undefined,
+          argumentsRaw: '',
+          signature: typeof stepObj.signature === 'string' ? stepObj.signature : undefined,
+          summary: Array.isArray(stepObj.summary)
+            ? [...(stepObj.summary as Array<Record<string, unknown>>)]
+            : undefined,
+          textParts: [],
+          rawStep: { ...stepObj },
+        });
+      } else if (event.event_type === 'step.delta') {
+        const idx = typeof event.index === 'number' ? event.index : stepMap.size - 1;
+        const entry = stepMap.get(idx);
+        const delta = event.delta as Record<string, unknown> | undefined;
+        if (!delta) continue;
+
+        if (
+          delta.type === 'text' &&
+          typeof delta.text === 'string' &&
+          delta.text.length > 0
+        ) {
+          if (!roundText && fullText.length > 0 && !fullText.endsWith('\n')) {
+            fullText += '\n\n';
+            params.onDelta('\n\n');
+          }
+          roundText += delta.text;
+          fullText += delta.text;
+          params.onDelta(delta.text);
+          entry?.textParts.push(delta.text);
+        } else if (
+          delta.type === 'thought_signature' &&
+          typeof delta.signature === 'string' &&
+          entry
+        ) {
+          entry.signature = delta.signature;
+        } else if (
+          delta.type === 'thought_summary' &&
+          delta.content &&
+          typeof delta.content === 'object' &&
+          entry
+        ) {
+          entry.summary = entry.summary || [];
+          entry.summary.push(delta.content as Record<string, unknown>);
+        } else if (delta.type === 'arguments_delta' && entry) {
+          const argChunk =
+            typeof delta.arguments === 'string'
+              ? delta.arguments
+              : typeof delta.partial_json === 'string'
+                ? delta.partial_json
+                : null;
+          if (argChunk !== null) {
+            entry.argumentsRaw += argChunk;
+          } else if (
+            delta.arguments &&
+            typeof delta.arguments === 'object' &&
+            !Array.isArray(delta.arguments)
+          ) {
+            entry.argumentsObj = {
+              ...(entry.argumentsObj || {}),
+              ...(delta.arguments as Record<string, unknown>),
+            };
+          }
+        }
+      } else if (event.event_type === 'interaction.completed') {
+        const interactionObj = (
+          event as {
+            interaction?: { steps?: Array<Record<string, unknown>>; output_text?: string };
+          }
+        ).interaction;
+        if (Array.isArray(interactionObj?.steps) && interactionObj.steps.length > 0) {
+          completedStepsFromServer = interactionObj.steps;
+        }
+        if (typeof interactionObj?.output_text === 'string') {
+          fallbackOutputText = interactionObj.output_text;
+        }
+      }
+    }
+
+    const completedSteps =
+      completedStepsFromServer.length > 0
+        ? completedStepsFromServer
+        : finalizeStreamedSteps(stepMap);
+
+    return { roundText, completedSteps, fallbackOutputText };
+  };
+
+  const runUnaryFallbackRound = async (
+    modelToUse: string,
+    allowTools: typeof tools
+  ): Promise<{
+    roundText: string;
+    completedSteps: Array<Record<string, unknown>>;
+    fallbackOutputText: string;
+  }> => {
+    const interaction = await ai.interactions.create({
+      model: modelToUse,
+      input: conversationSteps,
+      system_instruction: params.systemInstruction,
+      tools: allowTools,
+      generation_config: {
+        thinking_level: 'low',
+      },
+      store: false,
+    });
+    const steps = (interaction.steps || []) as Array<Record<string, unknown>>;
+    const text = interaction.output_text?.trim() || '';
+    const hasToolCalls = steps.some((s) => s.type === 'function_call');
+    if (!hasToolCalls && text) {
+      if (fullText.length > 0 && !fullText.endsWith('\n')) {
+        fullText += '\n\n';
+        params.onDelta('\n\n');
+      }
+      fullText += text;
+      params.onDelta(text);
+    }
+    return { roundText: text, completedSteps: steps, fallbackOutputText: text };
+  };
 
   try {
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       if (params.signal?.aborted) break;
 
       const allowToolsThisRound = round < MAX_ROUNDS - 1 ? tools : undefined;
-      let stream;
+      let roundResult: {
+        roundText: string;
+        completedSteps: Array<Record<string, unknown>>;
+        fallbackOutputText: string;
+      };
+
+      const fullTextBeforeRound = fullText.length;
+
       try {
-        stream = await ai.interactions.create({
-          model: activeModel,
-          input: conversationSteps,
-          system_instruction: params.systemInstruction,
-          tools: allowToolsThisRound,
-          generation_config: {
-            thinking_level: 'low',
-          },
-          stream: true,
-          store: false,
-        });
-      } catch (createErr) {
+        roundResult = await runStreamRound(activeModel, allowToolsThisRound);
+      } catch (roundErr) {
         if (
           round === 0 &&
           activeModel !== DEFAULT_INTERACTIONS_MODEL &&
-          isModelNotFoundError(createErr)
+          isModelNotFoundError(roundErr)
         ) {
           activeModel = DEFAULT_INTERACTIONS_MODEL;
-          stream = await ai.interactions.create({
-            model: activeModel,
-            input: conversationSteps,
-            system_instruction: params.systemInstruction,
-            tools: allowToolsThisRound,
-            generation_config: {
-              thinking_level: 'low',
-            },
-            stream: true,
-            store: false,
-          });
-        } else {
-          throw createErr;
-        }
-      }
-
-      let roundText = '';
-      let completedStepsFromServer: Array<Record<string, unknown>> = [];
-      const stepMap = new Map<number, StreamStepAccumulator>();
-
-      for await (const event of stream) {
-        if (params.signal?.aborted) break;
-
-        if (event.event_type === 'error') {
-          const errPayload = (event as unknown as { error?: { message?: string; code?: string } }).error;
-          throw new Error(errPayload?.message || 'Gemini stream error event.');
-        }
-
-        if (event.event_type === 'step.start') {
-          const idx = typeof event.index === 'number' ? event.index : stepMap.size;
-          const stepObj = (event.step || {}) as Record<string, unknown>;
-          stepMap.set(idx, {
-            index: idx,
-            type: typeof stepObj.type === 'string' ? stepObj.type : '',
-            id: typeof stepObj.id === 'string' ? stepObj.id : undefined,
-            name: typeof stepObj.name === 'string' ? stepObj.name : undefined,
-            argumentsObj:
-              stepObj.arguments && typeof stepObj.arguments === 'object' && !Array.isArray(stepObj.arguments)
-                ? { ...(stepObj.arguments as Record<string, unknown>) }
-                : undefined,
-            argumentsRaw: '',
-            signature: typeof stepObj.signature === 'string' ? stepObj.signature : undefined,
-            summary: Array.isArray(stepObj.summary)
-              ? [...(stepObj.summary as Array<Record<string, unknown>>)]
-              : undefined,
-            textParts: [],
-            rawStep: { ...stepObj },
-          });
-        } else if (event.event_type === 'step.delta') {
-          const idx = typeof event.index === 'number' ? event.index : stepMap.size - 1;
-          const entry = stepMap.get(idx);
-          const delta = event.delta as Record<string, unknown> | undefined;
-          if (!delta) continue;
-
-          if (
-            delta.type === 'text' &&
-            typeof delta.text === 'string' &&
-            delta.text.length > 0
-          ) {
-            if (!roundText && fullText.length > 0 && !fullText.endsWith('\n')) {
-              fullText += '\n\n';
-              params.onDelta('\n\n');
-            }
-            roundText += delta.text;
-            fullText += delta.text;
-            params.onDelta(delta.text);
-            entry?.textParts.push(delta.text);
-          } else if (
-            delta.type === 'thought_signature' &&
-            typeof delta.signature === 'string' &&
-            entry
-          ) {
-            entry.signature = delta.signature;
-          } else if (
-            delta.type === 'thought_summary' &&
-            delta.content &&
-            typeof delta.content === 'object' &&
-            entry
-          ) {
-            entry.summary = entry.summary || [];
-            entry.summary.push(delta.content as Record<string, unknown>);
-          } else if (delta.type === 'arguments_delta' && entry) {
-            if (typeof delta.arguments === 'string') {
-              entry.argumentsRaw += delta.arguments;
-            } else if (
-              delta.arguments &&
-              typeof delta.arguments === 'object' &&
-              !Array.isArray(delta.arguments)
+          roundResult = await runStreamRound(activeModel, allowToolsThisRound);
+        } else if (
+          !params.signal?.aborted &&
+          fullText.length === fullTextBeforeRound &&
+          isTransientStreamOrServerError(roundErr)
+        ) {
+          console.warn(
+            `[geminiAssistant] Stream round ${round} failed transiently on ${activeModel}, retrying via unary/fallback:`,
+            roundErr instanceof Error ? roundErr.message : roundErr
+          );
+          try {
+            roundResult = await runUnaryFallbackRound(activeModel, allowToolsThisRound);
+          } catch (unaryErr) {
+            const fallbackModel =
+              activeModel === 'gemini-3.5-flash-lite'
+                ? 'gemini-3-flash-preview'
+                : DEFAULT_INTERACTIONS_MODEL;
+            if (
+              fallbackModel !== activeModel &&
+              fullText.length === fullTextBeforeRound &&
+              (isTransientStreamOrServerError(unaryErr) || isModelNotFoundError(unaryErr))
             ) {
-              entry.argumentsObj = {
-                ...(entry.argumentsObj || {}),
-                ...(delta.arguments as Record<string, unknown>),
-              };
+              console.warn(
+                `[geminiAssistant] Falling back from ${activeModel} to ${fallbackModel} on round ${round}`
+              );
+              activeModel = fallbackModel;
+              roundResult = await runStreamRound(activeModel, allowToolsThisRound);
+            } else {
+              throw unaryErr;
             }
           }
-        } else if (event.event_type === 'interaction.completed') {
-          const interactionObj = (
-            event as { interaction?: { steps?: Array<Record<string, unknown>> } }
-          ).interaction;
-          if (Array.isArray(interactionObj?.steps) && interactionObj.steps.length > 0) {
-            completedStepsFromServer = interactionObj.steps;
-          }
+        } else {
+          throw roundErr;
         }
       }
 
       if (params.signal?.aborted) break;
 
-      const completedSteps =
-        completedStepsFromServer.length > 0
-          ? completedStepsFromServer
-          : finalizeStreamedSteps(stepMap);
+      const { roundText, completedSteps, fallbackOutputText } = roundResult;
 
       const functionCalls = completedSteps.filter(
         (step): step is { type: 'function_call'; id: string; name: string; arguments: Record<string, unknown> } =>
@@ -599,23 +865,28 @@ export async function generateAssistantStream(params: {
       );
 
       if (functionCalls.length === 0 || !params.executeTool || round >= MAX_ROUNDS - 1) {
-        if (!fullText.trim() && roundText.trim()) {
-          fullText = roundText.trim();
+        if (!fullText.trim()) {
+          const recovered = roundText.trim() || fallbackOutputText.trim();
+          if (recovered) {
+            fullText = recovered;
+            params.onDelta(recovered);
+          }
         }
         break;
       }
 
       // Append non-input model steps (thought with signature, function_call, etc.) before function_result
-      const modelSteps = completedSteps.filter(
-        (step) => step.type !== 'user_input' && step.type !== 'function_result'
-      );
+      const modelSteps = sanitizeModelStepsForNextRound(completedSteps);
       for (const s of modelSteps) {
         conversationSteps.push(s as unknown as InteractionStep);
       }
 
       const toolResults = await Promise.all(
         functionCalls.map(async (call) => {
-          const executed = await params.executeTool!(call.name, call.arguments || {});
+          const executed = await params.executeTool!(
+            call.name,
+            normalizeToolArgs(call.arguments)
+          );
           if (executed.action) {
             productivityActions.push(executed.action);
             params.onToolActivity?.(executed.action);
@@ -664,7 +935,7 @@ export async function generateAssistantResponse(params: {
   type InteractionStep = NonNullable<InteractionObj['steps']>[number];
   const conversationSteps: InteractionStep[] = [...baseSteps];
 
-  const tools = params.executeTool ? PRODUCTIVITY_TOOL_DECLARATIONS : undefined;
+  const tools = params.executeTool ? ALL_ASSISTANT_TOOL_DECLARATIONS : undefined;
   const productivityActions: ProductivityToolActionRecord[] = [];
   const MAX_ROUNDS = 4;
   let activeModel = model;
@@ -720,16 +991,17 @@ export async function generateAssistantResponse(params: {
         break;
       }
 
-      const modelSteps = steps.filter(
-        (step) => step.type !== 'user_input' && step.type !== 'function_result'
-      );
+      const modelSteps = sanitizeModelStepsForNextRound(steps);
       for (const s of modelSteps) {
         conversationSteps.push(s as unknown as InteractionStep);
       }
 
       const toolResults = await Promise.all(
         functionCalls.map(async (call) => {
-          const executed = await params.executeTool!(call.name, call.arguments || {});
+          const executed = await params.executeTool!(
+            call.name,
+            normalizeToolArgs(call.arguments)
+          );
           if (executed.action) {
             productivityActions.push(executed.action);
           }
@@ -786,12 +1058,22 @@ export async function evaluateMemoryCandidateForTurn(params: {
     return { suggestion: null, autoSavedMemory: null };
   }
 
+  const isPlaylistOrBrowserCommand =
+    /\b(create (a |my )?playlist|add (this |the )?song to|remove (this |the )?song from|rename (my )?playlist|delete (my )?playlist|open (a )?new tab|switch to (the )?tab|close (this |the |current )?tab|fungura .+tab|funga iyi tab|shakisha .+kuri google|search google)\b/i.test(
+      params.userMessage
+    );
+
+  // Never save playlist CRUD or browser-automation commands as personal memory
+  if (isPlaylistOrBrowserCommand && !/\b(remember|ibuka|wibuke|souviens|retiens|kumbuka)\b/i.test(params.userMessage)) {
+    return { suggestion: null, autoSavedMemory: null };
+  }
+
   const explicitRememberCue =
     /\b(remember|save (this|that)|keep in mind|note that|don't forget|ibuka|wibuke|souviens|retiens|kumbuka)\b/i.test(
       params.userMessage
     );
 
-  // Skip second Gemini call if no explicit cue and either autoSave is off OR turn was a productivity tool command
+  // Skip second Gemini call if no explicit cue and either autoSave is off OR turn was a productivity/music/browser tool command
   if ((!params.autoSaveEnabled || params.executedProductivityTools) && !explicitRememberCue) {
     return { suggestion: null, autoSavedMemory: null };
   }
@@ -809,7 +1091,7 @@ export async function evaluateMemoryCandidateForTurn(params: {
       model,
       input: `User message:\n"""\n${params.userMessage.slice(0, 1500)}\n"""\n\nExisting relevant memories:\n${existingList}`,
       system_instruction:
-        'You evaluate whether a user message contains a durable, non-sensitive personal fact, preference, goal, or context worth storing in long-term memory. NEVER extract ephemeral small talk, temporary questions, passwords, PINs, financial secrets, or government IDs. If it already duplicates existing memories, set shouldSave=false. Keep title concise (under 60 chars) and content clear (under 240 chars). Category should be one of: "Personal preferences", "Interests", "Education and learning", "Career and work", "Business and projects", "Goals and ambitions", "Important personal context", "Communication preferences".',
+        'You evaluate whether a user message contains a durable, non-sensitive personal fact, preference, goal, or context worth storing in long-term memory. NEVER extract ephemeral small talk, temporary questions, music playlist creation/editing requests, browser tab/navigation commands, passwords, PINs, financial secrets, or government IDs. Only store durable preferences (for example "I love amapiano music"). If it already duplicates existing memories, set shouldSave=false. Keep title concise (under 60 chars) and content clear (under 240 chars). Category should be one of: "Personal preferences", "Interests", "Education and learning", "Career and work", "Business and projects", "Goals and ambitions", "Important personal context", "Communication preferences".',
       generation_config: {
         thinking_level: 'low',
       },

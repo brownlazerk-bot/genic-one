@@ -12,11 +12,31 @@ import {
   type StoredTask,
 } from './productivityService.ts';
 
+export interface MusicClientTrackPayload {
+  provider: 'youtube';
+  video_id: string;
+  url: string;
+  title: string;
+  channel_title: string;
+  thumbnail_url: string | null;
+  duration_ms: number | null;
+}
+
+export interface MusicClientCommandPayload {
+  action: 'play_track' | 'enqueue_track' | 'pause' | 'resume' | 'next' | 'previous' | 'seek' | 'set_volume';
+  provider: 'youtube';
+  track?: MusicClientTrackPayload;
+  queue?: MusicClientTrackPayload[];
+  positionMs?: number;
+  volumePercent?: number;
+}
+
 export interface ProductivityToolActionRecord {
   tool: string;
   summary: string;
-  entityType: 'task' | 'event' | 'reminder' | 'briefing';
+  entityType: 'task' | 'event' | 'reminder' | 'briefing' | 'finance' | 'music' | 'browser' | 'goal' | 'activity';
   entityId?: string;
+  musicCommand?: MusicClientCommandPayload;
 }
 
 export const PRODUCTIVITY_TOOL_DECLARATIONS = [

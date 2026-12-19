@@ -16,7 +16,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ConfirmDeleteConversationDialog } from '../components/assistant/ConfirmDeleteConversationDialog';
 import { ConversationSidebar } from '../components/assistant/ConversationSidebar';
 import { MessageBubble } from '../components/assistant/MessageBubble';
@@ -72,9 +72,21 @@ export function AssistantPage() {
     () => new Set()
   );
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const abortRef = useRef<AbortController | null>(null);
   const skipLoadForConversationIdRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const dispatchedMusicCmdKeysRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const promptParam = searchParams.get('prompt');
+    if (promptParam) {
+      setComposerText(promptParam);
+      const next = new URLSearchParams(searchParams);
+      next.delete('prompt');
+      setSearchParams(next, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -262,15 +274,73 @@ export function AssistantPage() {
           },
           onTool: ({ action }) => {
             setActiveToolStatus(action.summary);
+            if (
+              action.entityType === 'music' &&
+              /playlist/i.test(action.tool)
+            ) {
+              window.dispatchEvent(new CustomEvent('genic:music-playlists-updated'));
+            }
+            if (action.entityType === 'browser') {
+              window.dispatchEvent(new CustomEvent('genic:browser-actions-updated'));
+            }
+            if (action.entityType === 'goal') {
+              window.dispatchEvent(new CustomEvent('genic:goals-updated'));
+            }
+            if (action.musicCommand) {
+              const key = `${action.tool}:${action.summary}:${action.musicCommand.action}:${action.musicCommand.track?.video_id || ''}:${action.musicCommand.volumePercent ?? ''}:${action.musicCommand.positionMs ?? ''}`;
+              if (!dispatchedMusicCmdKeysRef.current.has(key)) {
+                dispatchedMusicCmdKeysRef.current.add(key);
+                window.dispatchEvent(
+                  new CustomEvent('genic:assistant-music-command', {
+                    detail: action.musicCommand,
+                  })
+                );
+              }
+            }
           },
           onDelta: (chunk) => {
             setActiveToolStatus(null);
             accumulated += chunk;
             setStreamingDraft(accumulated);
           },
-          onDone: ({ userMessage, assistantMessage, conversationTitle }) => {
+          onDone: ({ userMessage, assistantMessage, conversationTitle, productivityActions }) => {
             setActiveToolStatus(null);
             setStreamingDraft(null);
+            let refreshPlaylists = false;
+            let refreshBrowser = false;
+            let refreshGoals = false;
+            for (const act of productivityActions || []) {
+              if (act.entityType === 'music' && /playlist/i.test(act.tool)) {
+                refreshPlaylists = true;
+              }
+              if (act.entityType === 'browser') {
+                refreshBrowser = true;
+              }
+              if (act.entityType === 'goal') {
+                refreshGoals = true;
+              }
+              if (act.musicCommand) {
+                const key = `${act.tool}:${act.summary}:${act.musicCommand.action}:${act.musicCommand.track?.video_id || ''}:${act.musicCommand.volumePercent ?? ''}:${act.musicCommand.positionMs ?? ''}`;
+                if (!dispatchedMusicCmdKeysRef.current.has(key)) {
+                  dispatchedMusicCmdKeysRef.current.add(key);
+                  window.dispatchEvent(
+                    new CustomEvent('genic:assistant-music-command', {
+                      detail: act.musicCommand,
+                    })
+                  );
+                }
+              }
+            }
+            if (refreshPlaylists) {
+              window.dispatchEvent(new CustomEvent('genic:music-playlists-updated'));
+            }
+            if (refreshBrowser) {
+              window.dispatchEvent(new CustomEvent('genic:browser-actions-updated'));
+            }
+            if (refreshGoals) {
+              window.dispatchEvent(new CustomEvent('genic:goals-updated'));
+            }
+            window.dispatchEvent(new CustomEvent('genic:activity-updated'));
             setMessages((prev) => {
               const withoutTemp = prev.some((m) => m.id === userMessage.id)
                 ? prev

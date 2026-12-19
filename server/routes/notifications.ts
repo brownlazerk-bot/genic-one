@@ -1,10 +1,16 @@
 import { Router, type Response } from 'express';
 import { createUserSupabaseClient } from '../lib/supabase.ts';
 import { requireAuth, type AuthenticatedRequest } from '../middleware/auth.ts';
+import { syncFinanceNotificationsForUser } from '../services/financeService.ts';
 import {
+  getSafeTimezone,
   isMissingProductivityTableError,
   syncDueNotificationsForUser,
 } from '../services/productivityService.ts';
+import {
+  mapNotificationKindToPushCategory,
+  sendPushNotificationToUser,
+} from '../services/pushService.ts';
 import {
   markNotificationReadSchema,
   uuidParamSchema,
@@ -21,7 +27,17 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
   const filterParam = typeof req.query.filter === 'string' ? req.query.filter : 'all';
 
   try {
-    const syncResult = await syncDueNotificationsForUser(userClient, user.id);
+    const { data: profileRow } = await userClient
+      .from('user_profiles')
+      .select('timezone')
+      .eq('id', user.id)
+      .maybeSingle();
+    const tz = getSafeTimezone(typeof profileRow?.timezone === 'string' ? profileRow.timezone : null);
+
+    const [syncResult, finSyncResult] = await Promise.all([
+      syncDueNotificationsForUser(userClient, user.id),
+      syncFinanceNotificationsForUser(userClient, user.id, tz),
+    ]);
 
     const [listRes, unreadCountRes] = await Promise.all([
       (() => {
@@ -34,10 +50,15 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
 
         if (filterParam === 'unread') {
           q = q.eq('is_read', false);
+        } else if (filterParam === 'finance') {
+          q = q.in('kind', ['finance_bill', 'budget_alert', 'debt_reminder']);
         } else if (
           filterParam === 'task_reminder' ||
           filterParam === 'event_reminder' ||
-          filterParam === 'reminder'
+          filterParam === 'reminder' ||
+          filterParam === 'finance_bill' ||
+          filterParam === 'budget_alert' ||
+          filterParam === 'debt_reminder'
         ) {
           q = q.eq('kind', filterParam);
         }
@@ -66,7 +87,7 @@ router.get('/', async (req: AuthenticatedRequest, res: Response) => {
     res.json({
       notifications: listRes.data || [],
       unreadCount: unreadCountRes.count ?? 0,
-      newlyDelivered: syncResult.deliveredCount,
+      newlyDelivered: syncResult.deliveredCount + finSyncResult.deliveredCount,
     });
   } catch {
     res.status(500).json({ error: 'Unexpected error loading notifications.' });
@@ -79,7 +100,17 @@ router.post('/sync', async (req: AuthenticatedRequest, res: Response) => {
   const userClient = createUserSupabaseClient(accessToken);
 
   try {
-    const syncResult = await syncDueNotificationsForUser(userClient, user.id);
+    const { data: profileRow } = await userClient
+      .from('user_profiles')
+      .select('timezone')
+      .eq('id', user.id)
+      .maybeSingle();
+    const tz = getSafeTimezone(typeof profileRow?.timezone === 'string' ? profileRow.timezone : null);
+
+    const [syncResult, finSyncResult] = await Promise.all([
+      syncDueNotificationsForUser(userClient, user.id),
+      syncFinanceNotificationsForUser(userClient, user.id, tz),
+    ]);
     const { count, error } = await userClient
       .from('user_notifications')
       .select('id', { count: 'exact', head: true })
@@ -95,9 +126,33 @@ router.post('/sync', async (req: AuthenticatedRequest, res: Response) => {
       return;
     }
 
+    const newlyDelivered = syncResult.deliveredCount + finSyncResult.deliveredCount;
+    if (newlyDelivered > 0) {
+      // Best-effort real Web Push delivery; never blocks in-app notifications.
+      // Use privacy-safe summary copy so lock-screen previews avoid exposing financial amounts.
+      const hasFinance = finSyncResult.deliveredCount > 0;
+      const category = hasFinance && syncResult.deliveredCount === 0
+        ? 'finance'
+        : mapNotificationKindToPushCategory('reminder');
+      sendPushNotificationToUser(
+        userClient,
+        user.id,
+        {
+          title: newlyDelivered === 1 ? 'New GENIC reminder' : `${newlyDelivered} new GENIC notifications`,
+          body: hasFinance
+            ? 'Open GENIC to review your upcoming reminders and alerts.'
+            : 'Open GENIC to view your scheduled notification.',
+          url: '/app/notifications',
+          tag: `genic-sync-${category}`,
+          category,
+        },
+        { timezone: tz }
+      ).catch(() => {});
+    }
+
     res.json({
       unreadCount: count ?? 0,
-      newlyDelivered: syncResult.deliveredCount,
+      newlyDelivered,
     });
   } catch {
     res.status(500).json({ error: 'Unexpected error syncing notifications.' });

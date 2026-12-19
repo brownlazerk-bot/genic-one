@@ -1,4 +1,4 @@
-import { BookmarkPlus, Calendar, Check, CheckSquare, Copy, BellRing, RotateCcw, Sparkles } from 'lucide-react';
+import { Activity, BookmarkPlus, Calendar, Check, CheckSquare, Copy, BellRing, Globe, Music2, RotateCcw, Sparkles, Target, Wallet } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useLanguage } from '../../hooks/useLanguage';
@@ -190,13 +190,33 @@ export function MessageBubble({
                 ? '/app/calendar'
                 : act.entityType === 'reminder'
                   ? '/app/reminders'
-                  : '/app/tasks';
+                  : act.entityType === 'finance'
+                    ? '/app/finance'
+                    : act.entityType === 'music'
+                      ? '/app/music'
+                      : act.entityType === 'browser'
+                        ? '/app/browser'
+                        : act.entityType === 'goal'
+                          ? '/app/goals'
+                          : act.entityType === 'activity'
+                            ? '/app/activity'
+                            : '/app/tasks';
             const Icon =
               act.entityType === 'event'
                 ? Calendar
                 : act.entityType === 'reminder'
                   ? BellRing
-                  : CheckSquare;
+                  : act.entityType === 'finance'
+                    ? Wallet
+                    : act.entityType === 'music'
+                      ? Music2
+                      : act.entityType === 'browser'
+                        ? Globe
+                        : act.entityType === 'goal'
+                          ? Target
+                          : act.entityType === 'activity'
+                            ? Activity
+                            : CheckSquare;
             return (
               <Link
                 key={`${act.tool}-${idx}`}

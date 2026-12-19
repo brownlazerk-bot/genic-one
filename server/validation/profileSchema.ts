@@ -30,6 +30,7 @@ export const notificationPreferencesSchema = z
     task_reminders: z.boolean().optional(),
     event_reminders: z.boolean().optional(),
     reminder_notifications: z.boolean().optional(),
+    finance_alerts: z.boolean().optional(),
   })
   .strict();
 

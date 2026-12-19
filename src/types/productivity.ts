@@ -91,7 +91,14 @@ export interface UserReminder {
   updated_at: string;
 }
 
-export type NotificationKind = 'task_reminder' | 'event_reminder' | 'reminder' | 'system';
+export type NotificationKind =
+  | 'task_reminder'
+  | 'event_reminder'
+  | 'reminder'
+  | 'system'
+  | 'finance_bill'
+  | 'budget_alert'
+  | 'debt_reminder';
 
 export interface UserNotification {
   id: string;
@@ -101,7 +108,14 @@ export interface UserNotification {
   body: string;
   is_read: boolean;
   read_at: string | null;
-  source_type: 'task' | 'event' | 'reminder' | 'system';
+  source_type:
+    | 'task'
+    | 'event'
+    | 'reminder'
+    | 'system'
+    | 'finance_recurring'
+    | 'finance_budget'
+    | 'finance_debt';
   source_id: string | null;
   dedupe_key: string | null;
   scheduled_for: string | null;

@@ -4,18 +4,25 @@ import { useNavigate } from 'react-router-dom';
 import { AvatarBadge } from '../components/AvatarBadge';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { PersonalizationPanel } from '../components/memory/PersonalizationPanel';
+import { PWAInstallButton } from '../components/pwa/PWAInstallButton';
 import { ThemeSelector } from '../components/ThemeSelector';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../hooks/useLanguage';
 import { useTheme } from '../hooks/useTheme';
 import { DashboardLayout } from '../layouts/DashboardLayout';
+import {
+  fetchFinancePreferences,
+  updateFinancePreferences,
+} from '../services/financeService';
 import { uploadAvatarFile } from '../services/profileService';
+import type { SupportedCurrency } from '../types/finance';
 import type {
   NotificationPreferences,
   PrivacyPreferences,
   SupportedLanguage,
   ThemePreference,
 } from '../types/profile';
+import { CURRENCY_NAMES, SUPPORTED_CURRENCIES } from '../utilities/financeFormat';
 import { COMMON_TIMEZONES } from '../utilities/timezones';
 import {
   isSafeHttpOrStorageUrl,
@@ -47,7 +54,12 @@ export function SettingsPage() {
     task_reminders: true,
     event_reminders: true,
     reminder_notifications: true,
+    finance_alerts: true,
   });
+
+  const [financeAvailable, setFinanceAvailable] = useState(false);
+  const [defaultCurrency, setDefaultCurrency] = useState<SupportedCurrency>('RWF');
+  const [rolloverMode, setRolloverMode] = useState<'reset' | 'carry_forward'>('reset');
 
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
@@ -72,8 +84,29 @@ export function SettingsPage() {
       event_reminders: profile.notification_preferences.event_reminders !== false,
       reminder_notifications:
         profile.notification_preferences.reminder_notifications !== false,
+      finance_alerts: profile.notification_preferences.finance_alerts !== false,
     });
   }, [profile]);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function loadFinPrefs() {
+      if (!session?.access_token) return;
+      try {
+        const res = await fetchFinancePreferences(session.access_token);
+        if (cancelled) return;
+        setFinanceAvailable(true);
+        setDefaultCurrency(res.preferences.default_currency);
+        setRolloverMode(res.preferences.budget_rollover_mode);
+      } catch {
+        // Non-blocking if migration 005 has not been applied yet
+      }
+    }
+    loadFinPrefs();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.access_token]);
 
   const handleAvatarUpload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -125,6 +158,13 @@ export function SettingsPage() {
         privacy_preferences: privacy,
         notification_preferences: notifications,
       });
+      if (financeAvailable && session?.access_token) {
+        await updateFinancePreferences(session.access_token, {
+          default_currency: defaultCurrency,
+          budget_rollover_mode: rolloverMode,
+          finance_reminders_enabled: notifications.finance_alerts !== false,
+        });
+      }
       setStatusMessage({ type: 'success', text: t.settings.saveSuccess });
     } catch (err) {
       setStatusMessage({
@@ -187,7 +227,7 @@ export function SettingsPage() {
                   className="inline-flex items-center gap-2 px-3.5 py-2 min-h-[38px] text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
                 >
                   <Upload className="w-3.5 h-3.5 shrink-0" />
-                  <span>{uploadingAvatar ? t.common.saving : 'Upload Avatar'}</span>
+                  <span>{uploadingAvatar ? t.common.saving : t.settings.uploadAvatar}</span>
                 </button>
                 {avatarUrl && (
                   <button
@@ -195,7 +235,7 @@ export function SettingsPage() {
                     onClick={() => setAvatarUrl('')}
                     className="px-3 py-2 min-h-[38px] text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
                   >
-                    Remove
+                    {t.settings.removeAvatar}
                   </button>
                 )}
               </div>
@@ -522,7 +562,7 @@ export function SettingsPage() {
               />
             </label>
 
-            <label className="flex items-start justify-between gap-4 pt-4 cursor-pointer">
+            <label className="flex items-start justify-between gap-4 py-4 cursor-pointer">
               <div>
                 <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
                   {t.settings.notifReminderNotificationsLabel}
@@ -543,8 +583,87 @@ export function SettingsPage() {
                 className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
               />
             </label>
+
+            <label className="flex items-start justify-between gap-4 pt-4 cursor-pointer">
+              <div>
+                <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                  {t.settings.notifFinanceAlertsLabel}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {t.settings.notifFinanceAlertsDesc}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={notifications.finance_alerts !== false}
+                onChange={(e) =>
+                  setNotifications((prev) => ({
+                    ...prev,
+                    finance_alerts: e.target.checked,
+                  }))
+                }
+                className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-600"
+              />
+            </label>
           </div>
         </section>
+
+        {/* Finance Preferences */}
+        {financeAvailable && (
+          <section className="p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] space-y-5">
+            <div className="space-y-1">
+              <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+                {t.settings.financePrefsSectionTitle}
+              </h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                {t.settings.financePrefsSectionDesc}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="settings-default-currency"
+                  className="block text-sm font-medium text-slate-800 dark:text-slate-200"
+                >
+                  {t.settings.defaultCurrencyLabel}
+                </label>
+                <select
+                  id="settings-default-currency"
+                  value={defaultCurrency}
+                  onChange={(e) => setDefaultCurrency(e.target.value as SupportedCurrency)}
+                  className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  {SUPPORTED_CURRENCIES.map((c) => (
+                    <option key={c} value={c}>
+                      {CURRENCY_NAMES[c]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="settings-budget-rollover"
+                  className="block text-sm font-medium text-slate-800 dark:text-slate-200"
+                >
+                  {t.settings.budgetRolloverLabel}
+                </label>
+                <select
+                  id="settings-budget-rollover"
+                  value={rolloverMode}
+                  onChange={(e) =>
+                    setRolloverMode(e.target.value as 'reset' | 'carry_forward')
+                  }
+                  className="w-full min-h-[42px] px-3.5 py-2 text-sm rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-300 dark:border-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <option value="reset">{t.settings.rolloverReset}</option>
+                  <option value="carry_forward">{t.settings.rolloverCarryForward}</option>
+                </select>
+              </div>
+            </div>
+          </section>
+        )}
 
         {statusMessage && (
           <div
@@ -572,6 +691,19 @@ export function SettingsPage() {
 
       <div className="mt-8 space-y-8 max-w-3xl">
         <PersonalizationPanel />
+
+        {/* Install App (PWA) */}
+        <section className="p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
+              {t.pwa.settingsSectionTitle}
+            </h3>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              {t.pwa.settingsSectionDesc}
+            </p>
+          </div>
+          <PWAInstallButton />
+        </section>
 
         {/* Account Sign Out */}
         <section className="p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-4">

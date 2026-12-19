@@ -8,9 +8,11 @@ import {
   RefreshCw,
   Settings,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { PushNotificationsPanel } from '../components/notifications/PushNotificationsPanel';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../hooks/useLanguage';
 import { DashboardLayout } from '../layouts/DashboardLayout';
@@ -31,7 +33,9 @@ export function NotificationsPage() {
 
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [filter, setFilter] = useState<'all' | 'unread' | 'task_reminder' | 'event_reminder' | 'reminder'>('all');
+  const [filter, setFilter] = useState<
+    'all' | 'unread' | 'task_reminder' | 'event_reminder' | 'reminder' | 'finance'
+  >('all');
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -106,6 +110,9 @@ export function NotificationsPage() {
     if (k === 'task_reminder') return t.notifications.kindTask;
     if (k === 'event_reminder') return t.notifications.kindEvent;
     if (k === 'reminder') return t.notifications.kindReminder;
+    if (k === 'finance_bill') return t.notifications.kindFinanceBill;
+    if (k === 'budget_alert') return t.notifications.kindBudgetAlert;
+    if (k === 'debt_reminder') return t.notifications.kindDebtReminder;
     return t.notifications.kindSystem;
   };
 
@@ -113,6 +120,7 @@ export function NotificationsPage() {
     if (k === 'task_reminder') return CheckSquare;
     if (k === 'event_reminder') return Calendar;
     if (k === 'reminder') return AlarmClock;
+    if (k === 'finance_bill' || k === 'budget_alert' || k === 'debt_reminder') return Wallet;
     return Bell;
   };
 
@@ -120,11 +128,18 @@ export function NotificationsPage() {
     if (sourceType === 'task') return '/app/tasks';
     if (sourceType === 'event') return '/app/calendar';
     if (sourceType === 'reminder') return '/app/reminders';
+    if (
+      sourceType === 'finance_recurring' ||
+      sourceType === 'finance_budget' ||
+      sourceType === 'finance_debt'
+    ) {
+      return '/app/finance';
+    }
     return '/app/settings';
   };
 
   const filterTabs: Array<{
-    id: 'all' | 'unread' | 'task_reminder' | 'event_reminder' | 'reminder';
+    id: 'all' | 'unread' | 'task_reminder' | 'event_reminder' | 'reminder' | 'finance';
     label: string;
   }> = [
     { id: 'all', label: t.notifications.filterAll },
@@ -132,6 +147,7 @@ export function NotificationsPage() {
     { id: 'task_reminder', label: t.notifications.kindTask },
     { id: 'event_reminder', label: t.notifications.kindEvent },
     { id: 'reminder', label: t.notifications.kindReminder },
+    { id: 'finance', label: t.notifications.kindFinance },
   ];
 
   return (
@@ -323,6 +339,8 @@ export function NotificationsPage() {
             })}
           </div>
         )}
+
+        <PushNotificationsPanel />
       </div>
     </DashboardLayout>
   );

@@ -24,6 +24,7 @@ const DEFAULT_NOTIFICATIONS = {
   task_reminders: true,
   event_reminders: true,
   reminder_notifications: true,
+  finance_alerts: true,
 };
 
 const DEFAULT_PERSONALIZATION = {

@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GENIC Browser Control</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="header">
+      <div class="brand">
+        <img src="icons/icon48.png" alt="GENIC" class="logo" />
+        <div>
+          <h1>GENIC Browser</h1>
+          <p class="subtitle">Desktop Extension</p>
+        </div>
+      </div>
+      <span id="statusBadge" class="badge badge-offline">Disconnected</span>
+    </header>
+
+    <div id="alertBox" class="alert hidden" role="alert"></div>
+
+    <!-- Pairing View -->
+    <section id="pairView" class="panel">
+      <p class="hint">
+        Open <strong>Browser Control</strong> inside GENIC, generate a pairing code, and enter it below.
+      </p>
+      <label class="field">
+        <span>GENIC Server URL</span>
+        <select id="serverPreset">
+          <option value="https://genic.vercel.app">Production (genic.vercel.app)</option>
+          <option value="http://localhost:3000">Local Dev (localhost:3000)</option>
+          <option value="custom">Custom URL...</option>
+        </select>
+      </label>
+      <label id="customServerWrap" class="field hidden">
+        <span>Custom Server Origin</span>
+        <input id="customServerInput" type="url" placeholder="https://your-genic-url.app" />
+      </label>
+      <label class="field">
+        <span>Device Name</span>
+        <input id="deviceLabelInput" type="text" maxlength="80" value="Chrome Desktop" />
+      </label>
+      <label class="field">
+        <span>Pairing Code</span>
+        <input id="pairingCodeInput" type="text" maxlength="12" placeholder="ABCD-1234" autocomplete="off" />
+      </label>
+      <button id="pairBtn" class="btn btn-primary" type="button">Connect to GENIC</button>
+    </section>
+
+    <!-- Connected View -->
+    <section id="connectedView" class="hidden">
+      <div class="panel">
+        <div class="meta-row">
+          <span class="meta-label">Device</span>
+          <span id="connectedDevice" class="meta-val">—</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">Open tabs</span>
+          <span id="openTabsCount" class="meta-val">0</span>
+        </div>
+        <div class="meta-row">
+          <span class="meta-label">Last sync</span>
+          <span id="lastSyncText" class="meta-val">—</span>
+        </div>
+        <div class="active-tab-card">
+          <div class="meta-label">Active Tab</div>
+          <div id="activeTabTitle" class="tab-title">No active tab</div>
+          <div id="activeTabUrl" class="tab-url"></div>
+        </div>
+      </div>
+
+      <div id="approvalsSection" class="panel hidden">
+        <div class="section-head">
+          <h2>Pending Approvals</h2>
+          <span id="approvalsCount" class="count-chip">0</span>
+        </div>
+        <div id="approvalsList" class="approvals-list"></div>
+      </div>
+
+      <div class="actions-grid">
+        <button id="syncBtn" class="btn btn-secondary" type="button">Sync Tabs Now</button>
+        <button id="inspectBtn" class="btn btn-secondary" type="button">Test Inspect</button>
+      </div>
+
+      <div class="panel perm-panel">
+        <div class="perm-row">
+          <div>
+            <div class="perm-title">All-site inspection access</div>
+            <div class="perm-desc">Optional. Needed only when GENIC inspects/interacts with open tabs in the background.</div>
+          </div>
+          <button id="grantSitesBtn" class="btn btn-ghost" type="button">Grant</button>
+        </div>
+      </div>
+
+      <div id="inspectPreview" class="panel hidden">
+        <div class="section-head">
+          <h2>Page Snapshot</h2>
+        </div>
+        <p id="inspectSummary" class="hint"></p>
+      </div>
+
+      <div class="footer-actions">
+        <button id="openGenicBtn" class="btn btn-link" type="button">Open Browser Control</button>
+        <button id="disconnectBtn" class="btn btn-danger-ghost" type="button">Disconnect</button>
+      </div>
+    </section>
+
+    <footer class="privacy-note">
+      GENIC never reads passwords, payment cards, cookies, or OTPs. Sensitive actions always ask for approval.
+    </footer>
+  </div>
+  <script src="popup.js" type="module"></script>
+</body>
+</html>
