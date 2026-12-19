@@ -178,7 +178,7 @@ const SENSITIVE_CLICK_PATTERN =
   /\b(submit|send|pay|buy|purchase|checkout|order|confirm|delete|remove|trash|erase|publish|post|transfer|wire|unsubscribe|deactivate|close account|reset password|change password|grant access|authorize|approve|sign out all|revoke)\b/i;
 
 const FORBIDDEN_CREDENTIAL_FIELD_PATTERN =
-  /\b(password|passwd|passcode|pin\b|cvv|cvc|card.?number|credit.?card|debit.?card|iban|routing.?number|ssn|social.?security|otp|2fa|verification.?code|cookie|auth.?token|secret.?key|private.?key)\b/i;
+  /(?:^|[^a-z0-9])(password|passwd|passcode|pin|cvv|cvc|card.?number|credit.?card|debit.?card|iban|routing.?number|ssn|social.?security|otp|2fa|verification.?code|cookie|auth.?token|secret.?key|private.?key)(?:$|[^a-z0-9])/i;
 
 export function isForbiddenCredentialField(descriptor: {
   selector?: string;

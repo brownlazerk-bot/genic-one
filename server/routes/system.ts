@@ -304,6 +304,8 @@ router.get('/health', async (_req: Request, res: Response) => {
     pushTablesReady,
     pushConfigured: isWebPushConfigured(),
     pwaManifestConfigured: true,
+    accountExportAvailable: true,
+    accountDeletionConfigured: adminConfigured,
     youtubeSearchConfigured: Boolean(cfg.youtubeApiKey),
     healthMessage,
   });

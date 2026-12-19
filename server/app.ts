@@ -4,6 +4,7 @@ import express, {
   type Request,
   type Response,
 } from 'express';
+import accountRouter from './routes/account.ts';
 import activityRouter from './routes/activity.ts';
 import assistantRouter from './routes/assistant.ts';
 import browserRouter from './routes/browser.ts';
@@ -50,6 +51,7 @@ export function createApiApp(): Express {
   app.use('/api/goals', goalsRouter);
   app.use('/api/activity', activityRouter);
   app.use('/api/push', pushRouter);
+  app.use('/api/account', accountRouter);
   app.use('/api/cron', cronRouter);
 
   app.use('/api', (_req: Request, res: Response) => {

@@ -5,6 +5,7 @@ import { AvatarBadge } from '../components/AvatarBadge';
 import { LanguageSelector } from '../components/LanguageSelector';
 import { PersonalizationPanel } from '../components/memory/PersonalizationPanel';
 import { PWAInstallButton } from '../components/pwa/PWAInstallButton';
+import { AccountPrivacyLifecyclePanel } from '../components/settings/AccountPrivacyLifecyclePanel';
 import { ThemeSelector } from '../components/ThemeSelector';
 import { useAuth } from '../hooks/useAuth';
 import { useLanguage } from '../hooks/useLanguage';
@@ -691,6 +692,8 @@ export function SettingsPage() {
 
       <div className="mt-8 space-y-8 max-w-3xl">
         <PersonalizationPanel />
+
+        <AccountPrivacyLifecyclePanel />
 
         {/* Install App (PWA) */}
         <section className="p-6 sm:p-7 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
